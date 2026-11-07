@@ -320,6 +320,7 @@ const SEUILS = {
   tour:     { niveau: 0.8,  garde: 2 },
   tele:     { niveau: 0.9,  garde: 0 },
   arc:      { niveau: 0.9,  garde: 0 },
+  maison:   { niveau: 0.8,  garde: 0, fixe: BANDE_ENVERS },
 };
 let precedent = -1;
 const dernier = {};

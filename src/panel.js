@@ -1091,7 +1091,7 @@ function teleportation() {
 // MAISON. Paris. Le nom de la ville n'est pas gravé.
 const MAISON = { lon: 2.3522, lat: 48.8566 };
 
-function maison() { walkTo(MAISON.lon, MAISON.lat); }
+function maison() { walkTo(MAISON.lon, MAISON.lat); evenement('maison'); }
 
 // REPÈRE. Pose un repère sous le piéton, ou l'efface s'il y en a un —
 // jugé À L'ÉCRAN, à la taille du signe. Vit un jour, mémorisé à part.
@@ -1105,7 +1105,8 @@ function repere() {
     const f = flatten(Rt, geoVec(r.lon, r.lat));
     return Math.hypot(sx(f[0]) - view.W / 2 - view.ox, sy(f[1]) - view.H / 2) < REPERE_PX * k;
   });
-  if (hit >= 0) view.reperes.splice(hit, 1);
+  if (byId('p-poeme').checked) { view.reperes = []; evenement('maison'); } // geste caché : POÈME + REPÈRE efface tout
+  else if (hit >= 0) view.reperes.splice(hit, 1);
   else {
     const [lon, lat] = centre();
     view.reperes.push({ lon, lat, at: Date.now() });
