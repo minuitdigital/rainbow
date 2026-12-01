@@ -133,6 +133,17 @@ const RIGS = {
 
 export const rig = () => RIGS[view.rig] || RIGS.laptop;
 
+// Les réglages 1.2 (POUR-ORCA §9), valeurs du proto de l'auteur. Le Pi les
+// garde et les pousse (pi/service.py, /reglages) ; l'admin les change.
+export const r12 = {
+  trait: 9,        // ARC-EN-CIEL : épaisseur du trait, px d'écran
+  tour: 360,       // un tour des six couleurs tous les … px dessinés
+  cadence: 1.9,    // grains par seconde et par haut lieu
+  vie: 1.6,        // s, durée de vie moyenne d'un grain
+  taille: 5.5,     // px, côté d'un grain (ICÔNES au réglage d'usine)
+  vitesse: 4       // px/s au départ
+};
+
 // =============================================================== LA CADENCE
 //  `performance.now()` autour de `paint()` ne mesure PAS le processeur
 //  graphique : `drawArrays` rend la main aussitôt. Le temps GPU vient du

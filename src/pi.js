@@ -1,7 +1,7 @@
 // Le Pi parle à la page : le service (pi/service.py) pousse chaque appui et
 // chaque interrupteur par WebSocket ; la Leonardo, en manette, porte les
 // rotatifs et le joystick. Actif seulement avec « ?pi » dans l'adresse.
-import { plaque, ledLevel } from './panel.js';
+import { plaque, ledLevel, applyR12 } from './panel.js';
 import { nudge } from './view.js';
 
 // Axe n de la manette = PINS[n] de arduino/leonardo/leonardo.ino.
@@ -36,6 +36,7 @@ export function initPi(invalidate) {
     const ws = new WebSocket('ws://' + location.host + '/ws');
     ws.onmessage = e => {
       const { k, v } = JSON.parse(e.data);
+      if (k === 'reglages') return applyR12(v);   // l'admin, en direct
       if (typeof plaque[k] !== 'function') return;
       plaque[k](v);
       if (v === undefined) show(k, '');

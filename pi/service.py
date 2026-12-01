@@ -45,6 +45,19 @@ clients = set()
 lock = threading.Lock()
 switches = {}
 
+# Les réglages 1.2 de l'admin : le Pi fait foi. Hors du dépôt, pour ne
+# jamais gêner un `git pull`. Seulement ce qui diffère du code.
+REGLAGES = os.path.expanduser('~/reglages-1-2.json')
+
+
+def read_reglages():
+    try:
+        with open(REGLAGES, encoding='utf-8') as f:
+            o = json.load(f)
+        return o if isinstance(o, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
 
 def frame(text):
     """Trame WebSocket texte, serveur -> client (non masquée)."""
@@ -108,6 +121,37 @@ def no_dead_zone():
 
 class Handler(serve.Handler):
 
+    def reply_json(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_POST(self):
+        """/reglages : {nom: nombre, ...}, gardé puis poussé aux pages."""
+        if self.path != '/reglages':
+            return self.send_error(404)
+        n = int(self.headers.get('Content-Length') or 0)
+        if not 0 < n < 4096:
+            return self.send_error(400)
+        try:
+            new = json.loads(self.rfile.read(n))
+        except ValueError:
+            return self.send_error(400)
+        if not isinstance(new, dict) or not all(
+                isinstance(k, str) and len(k) < 32 and isinstance(v, (int, float))
+                and not isinstance(v, bool) for k, v in new.items()):
+            return self.send_error(400)
+        with lock:
+            o = read_reglages()
+            o.update(new)
+            with open(REGLAGES, 'w', encoding='utf-8') as f:
+                json.dump(o, f)
+        broadcast({'k': 'reglages', 'v': new})
+        self.reply_json(200, o)
+
     def do_GET(self):
         path, _, query = self.path.partition('?')
         if path == '/led':
@@ -119,6 +163,9 @@ class Handler(serve.Handler):
                 led.value = v
             self.send_response(204)
             return serve.http.server.SimpleHTTPRequestHandler.end_headers(self)
+        if path == '/reglages':
+            with lock:
+                return self.reply_json(200, read_reglages())
         if path != '/ws':
             return super().do_GET()
         key = self.headers.get('Sec-WebSocket-Key')

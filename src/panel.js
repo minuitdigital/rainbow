@@ -8,7 +8,7 @@
 
 import { view, beliefWeights, faceNorth, centre, centreVec, sx, sy,
          simDate, drift, driftChance, liveReperes,
-         beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget } from './view.js';
+         beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
 import { GAIN, SUN_MAX, SPILL_DEG, openFor, nearestLegend,
          LEGEND_POINTS, solar } from './sky.js';
 import { flatten, matT, geoVec } from './projection.js';
@@ -1125,6 +1125,44 @@ function loadReperes() {
   view.reperes = liveReperes();
 }
 
+// LES RÉGLAGES 1.2. Le Pi fait foi : on lit les siens, puis chaque geste
+// lui est envoyé ; il les garde et les pousse au tableau (src/pi.js).
+// Ailleurs (GitHub Pages, serve.py) /reglages n'existe pas : tiroir caché.
+const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
+                  vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s' };
+
+/** Pose des valeurs reçues du Pi ; ignore ce qui n'est pas un réglage connu. */
+export function applyR12(o) {
+  for (const k in r12) {
+    if (typeof o[k] !== 'number' || !isFinite(o[k])) continue;
+    r12[k] = o[k];
+    const input = byId('r12-' + k);
+    input.value = o[k];
+    input.style.setProperty('--p', (o[k] - input.min) / (input.max - input.min) * 100 + '%');
+    byId('o12-' + k).textContent = R12_FMT[k](+input.value);
+  }
+  repaint();
+}
+
+function initR12() {
+  applyR12(r12);
+  fetch('/reglages').then(r => r.ok ? r.json() : Promise.reject()).then(o => {
+    applyR12(o);
+    byId('r12').hidden = false;
+  }).catch(() => {});
+  // Au plus dix envois par seconde pendant qu'on tire un curseur.
+  let todo = null;
+  const flush = () => {
+    fetch('/reglages', { method: 'POST', body: JSON.stringify(todo) }).catch(() => {});
+    todo = null;
+  };
+  for (const k in r12) byId('r12-' + k).addEventListener('input', e => {
+    applyR12({ [k]: +e.target.value });
+    if (!todo) { todo = {}; setTimeout(flush, 100); }
+    todo[k] = +e.target.value;
+  });
+}
+
 export const plaque = {
   interface:      on => { byId('p-interface').checked = !!on; showInterface(); },
   formule:        on => { byId('p-formule').checked = !!on; showFormule(); },
@@ -1221,6 +1259,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
   if (!q.has('pi')) byId('p-interface').checked = q.has('interface');
   loadReperes();
   buildChips();
+  initR12();
 
   // L'ADMIN par /admin, qui renvoie ici avec « ?admin ». Caché, pas protégé.
   const admin = new URLSearchParams(location.search).has('admin');
