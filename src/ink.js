@@ -604,22 +604,23 @@ function drawReperes(Rt) {
 // Accrochés à la carte (lon / lat) ; la teinte suit la distance dessinée à
 // l'écran, un tour rouge → violet → rouge tous les `r12.tour` px.
 
-/** La teinte à t tours, au 1/36 (10 px au réglage d'usine, l'épaisseur du
- *  trait) : les segments de même couleur partent d'un seul `stroke`. */
-function cycColour(t) {
-  const x = Math.round((t - Math.floor(t)) * 36) / 6, i = Math.floor(x) % 6, f = x - Math.floor(x);
-  const a = ARC6[i], b = ARC6[(i + 1) % 6];
+/** Les 36 teintes d'un tour, rouge → violet → rouge : 10 px chacune au réglage
+ *  d'usine, l'épaisseur du trait. Les segments d'une même teinte partent d'un seul `stroke`. */
+const CYC = Array.from({ length: 36 }, (_, k) => {
+  const x = k / 6, i = Math.floor(x), f = x - i, a = ARC6[i], b = ARC6[(i + 1) % 6];
   return `rgb(${a[0] + (b[0] - a[0]) * f | 0},${a[1] + (b[1] - a[1]) * f | 0},${a[2] + (b[2] - a[2]) * f | 0})`;
-}
+});
+const cycColour = t => CYC[Math.round((t - Math.floor(t)) * 36) % 36];
 
 /** À chaque image pendant un dessin : un point tous les 2 px parcourus. */
 export function recordTrait(lon, lat) {
   const t = view.traits[view.traits.length - 1];
   const last = t.pts[t.pts.length - 1];
-  if (!last) { t.pts.push({ lon, lat, d: t.d0 }); return; }
-  const f = flatten(matT(view.R), geoVec(last.lon, last.lat));
+  // `v` : le vecteur, gardé pour ne pas refaire la trigonométrie à chaque image.
+  if (!last) { t.pts.push({ lon, lat, d: t.d0, v: geoVec(lon, lat) }); return; }
+  const f = flatten(matT(view.R), last.v);
   const dd = Math.hypot(sx(f[0]) - view.W / 2 - view.ox, sy(f[1]) - view.H / 2);
-  if (dd >= 2) t.pts.push({ lon, lat, d: last.d + dd });
+  if (dd >= 2) t.pts.push({ lon, lat, d: last.d + dd, v: geoVec(lon, lat) });
 }
 
 function paintTraits(g, Rt) {
@@ -632,7 +633,7 @@ function paintTraits(g, Rt) {
     const end = t.pts.length - 1;
     for (let i = 0; i <= end; i++) {
       const p = t.pts[i];
-      const f = flatten(Rt, geoVec(p.lon, p.lat));
+      const f = flatten(Rt, p.v);
       const q = [sx(f[0]), sy(f[1]), f[2], p.d];
       if (!end) {                               // un appui sans pas : un point
         g.fillStyle = cycColour(p.d / r12.tour);
