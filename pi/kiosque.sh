@@ -28,6 +28,8 @@ P="$HOME/.config/chromium"
 rm -f "$P"/Singleton*
 sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' "$P/Default/Preferences" 2>/dev/null
 
+# Fond noir avant la première image de la page : sans lui, un éclair blanc.
 exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
+  --default-background-color=000000ff \
   --password-store=basic --disable-features=Translate \
   --autoplay-policy=no-user-gesture-required "http://localhost:8000/$PAGE"
