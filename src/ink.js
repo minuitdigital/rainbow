@@ -338,27 +338,6 @@ function drawGrains(l, X, Y, now) {
   ink.globalAlpha = 1;
 }
 
-/** L'épingle : goutte renversée, rond blanc dans la tête, pointe en (tx, ty). */
-function pinGlyph(g, tx, ty, k) {
-  const r = 3.6 * k, h = 8.6 * k;               // rayon de la tête, pointe → centre
-  const cy = ty - h, b = Math.acos(r / h);
-  const drop = () => {
-    g.beginPath();
-    g.moveTo(tx, ty);
-    g.arc(tx, cy, r, Math.PI / 2 - b, Math.PI / 2 + b, true);
-    g.closePath();
-  };
-  g.lineJoin = 'round';
-  drop();
-  g.strokeStyle = 'rgba(255,255,255,0.95)';
-  g.lineWidth = 2.2 * k;
-  g.stroke();
-  g.fillStyle = '#1d2127';
-  g.fill();
-  g.fillStyle = '#ffffff';
-  g.beginPath(); g.arc(tx, cy, 1.35 * k, 0, 6.2832); g.fill();
-}
-
 function drawLegends(boxes, Rt) {
   const say = view.zoom >= LEG_SAY_ZOOM;
   const named = view.zoom >= LEG_NAME_ZOOM;
@@ -567,36 +546,135 @@ function drawWalker(cx, cy, k, phase) {
 }
 
 // ---------------------------------------------------------- les repères
-// Une étoile surmontée d'une épingle, taille d'un haut lieu, sous le piéton.
+// REPÈRE pose une icône tirée d'une collection, jamais deux fois de suite
+// la même (src/panel.js). Les huit du proto 1.2, PROVISOIRES : la collection
+// est à dessiner dans le projet Claude. `s` : la taille, `t` : le temps en s.
 
-/** L'étoile à cinq branches de diamètre S, centrée sur (cx, cy), à l'encre. */
-function starGlyph(g, cx, cy, S) {
-  const ro = S / 2, ri = ro * 0.42;
-  g.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? ri : ro, a = -Math.PI / 2 + i * Math.PI / 5;
-    const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
-    i ? g.lineTo(x, y) : g.moveTo(x, y);
+const K = '#1a1a1a';
+const ICON_PX = 34;            // côté d'une icône à ICÔNES d'usine, comme dans le proto
+
+function eyes(x, y, s, shut) {
+  ink.fillStyle = ink.strokeStyle = K;
+  if (shut) {
+    ink.lineWidth = s * .06;
+    for (const e of [-1, 1]) { ink.beginPath(); ink.arc(x + e * s * .12, y, s * .06, 0, Math.PI); ink.stroke(); }
+    return;
   }
-  g.closePath();
-  g.lineJoin = 'round';
-  g.strokeStyle = 'rgba(255,255,255,0.95)';
-  g.lineWidth = Math.max(2, S * 0.14);
-  g.stroke();
-  g.fillStyle = '#1d2127';
-  g.fill();
+  ink.beginPath(); ink.arc(x - s * .12, y, s * .045, 0, 7); ink.arc(x + s * .12, y, s * .045, 0, 7); ink.fill();
+}
+function smile(x, y, s) {
+  ink.strokeStyle = K; ink.lineWidth = s * .05;
+  ink.beginPath(); ink.arc(x, y, s * .1, 0.2, Math.PI - 0.2); ink.stroke();
+}
+function cloud(x, y, s, fill) {
+  ink.fillStyle = fill; ink.strokeStyle = K; ink.lineWidth = s * .06;
+  ink.beginPath();
+  ink.arc(x - s * .22, y + s * .05, s * .2, Math.PI * .5, Math.PI * 1.5);
+  ink.arc(x, y - s * .08, s * .27, Math.PI, 0);
+  ink.arc(x + s * .25, y + s * .05, s * .2, Math.PI * 1.5, Math.PI * .5);
+  ink.closePath(); ink.fill(); ink.stroke();
 }
 
+export const ICONS = [
+  (x, y, s, t) => {                                   // soleil à lunettes
+    ink.strokeStyle = '#f2b51c'; ink.lineWidth = s * .08;
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4 + t * .6;
+      ink.beginPath(); ink.moveTo(x + Math.cos(a) * s * .34, y + Math.sin(a) * s * .34);
+      ink.lineTo(x + Math.cos(a) * s * .5, y + Math.sin(a) * s * .5); ink.stroke();
+    }
+    ink.fillStyle = '#ffd23a'; ink.strokeStyle = K; ink.lineWidth = s * .06;
+    ink.beginPath(); ink.arc(x, y, s * .27, 0, 7); ink.fill(); ink.stroke();
+    ink.fillStyle = K;
+    ink.fillRect(x - s * .2, y - s * .06, s * .16, s * .08); ink.fillRect(x + s * .04, y - s * .06, s * .16, s * .08);
+    smile(x, y + s * .02, s);
+  },
+  (x, y, s, t) => {                                   // nuage qui dort
+    cloud(x, y, s, '#fff'); eyes(x, y + s * .03, s, true);
+    ink.fillStyle = K; ink.font = `600 ${s * .22}px system-ui`;
+    ink.fillText('z', x + s * .3, y - s * .3 - Math.sin(t * 2) * s * .05);
+  },
+  (x, y, s) => {                                      // goutte
+    ink.fillStyle = '#5aa9e6'; ink.strokeStyle = K; ink.lineWidth = s * .06;
+    ink.beginPath(); ink.moveTo(x, y - s * .42);
+    ink.bezierCurveTo(x + s * .1, y - s * .2, x + s * .3, y, x + s * .3, y + s * .14);
+    ink.arc(x, y + s * .14, s * .3, 0, Math.PI);
+    ink.bezierCurveTo(x - s * .3, y, x - s * .1, y - s * .2, x, y - s * .42);
+    ink.fill(); ink.stroke(); eyes(x, y + s * .1, s); smile(x, y + s * .14, s);
+  },
+  (x, y, s) => {                                      // orage
+    cloud(x, y - s * .12, s * .85, '#9aa0a6');
+    ink.fillStyle = '#ffd23a'; ink.strokeStyle = K; ink.lineWidth = s * .05;
+    ink.beginPath(); ink.moveTo(x + s * .05, y); ink.lineTo(x - s * .12, y + s * .24); ink.lineTo(x, y + s * .24);
+    ink.lineTo(x - s * .08, y + s * .46); ink.lineTo(x + s * .16, y + s * .16); ink.lineTo(x + s * .03, y + s * .16);
+    ink.lineTo(x + s * .12, y); ink.closePath(); ink.fill(); ink.stroke();
+  },
+  (x, y, s, t) => {                                   // flocon
+    ink.save(); ink.translate(x, y); ink.rotate(t * .4);
+    ink.strokeStyle = '#4f8fd6'; ink.lineWidth = s * .07; ink.lineCap = 'round';
+    for (let k = 0; k < 6; k++) {
+      ink.rotate(Math.PI / 3); ink.beginPath();
+      ink.moveTo(0, 0); ink.lineTo(0, -s * .42);
+      ink.moveTo(0, -s * .26); ink.lineTo(s * .1, -s * .34);
+      ink.moveTo(0, -s * .26); ink.lineTo(-s * .1, -s * .34); ink.stroke();
+    }
+    ink.restore();
+  },
+  (x, y, s, t) => {                                   // parapluie
+    ink.save(); ink.translate(x, y); ink.rotate(Math.sin(t * 2) * .12);
+    ink.fillStyle = '#e8423b'; ink.strokeStyle = K; ink.lineWidth = s * .06;
+    ink.beginPath(); ink.arc(0, 0, s * .4, Math.PI, 0);
+    for (let k = 3; k >= 0; k--) ink.arc(-s * .3 + k * s * .2, 0, s * .1, 0, Math.PI, true);
+    ink.fill(); ink.stroke();
+    ink.beginPath(); ink.moveTo(0, 0); ink.lineTo(0, s * .36); ink.arc(-s * .08, s * .36, s * .08, 0, Math.PI); ink.stroke();
+    ink.restore();
+  },
+  (x, y, s) => {                                      // arc entre deux nuages
+    ink.lineWidth = s * .07;
+    for (let k = 0; k < 6; k++) {
+      ink.strokeStyle = `rgb(${ARC6[k]})`;
+      ink.beginPath(); ink.arc(x, y + s * .2, s * (.42 - k * .065), Math.PI, 0); ink.stroke();
+    }
+    cloud(x - s * .36, y + s * .22, s * .45, '#fff'); cloud(x + s * .36, y + s * .22, s * .45, '#fff');
+  },
+  (x, y, s) => {                                      // lune au bonnet
+    ink.fillStyle = '#f3e6a8'; ink.strokeStyle = K; ink.lineWidth = s * .06;
+    ink.beginPath(); ink.arc(x, y, s * .34, -1.9, 1.9); ink.arc(x + s * .16, y, s * .27, 1.75, -1.75, true);
+    ink.closePath(); ink.fill(); ink.stroke();
+    ink.fillStyle = '#3d5bb0';
+    ink.beginPath(); ink.moveTo(x - s * .28, y - s * .2); ink.lineTo(x + s * .05, y - s * .5); ink.lineTo(x + s * .02, y - s * .22);
+    ink.closePath(); ink.fill();
+    ink.fillStyle = '#fff'; ink.beginPath(); ink.arc(x + s * .05, y - s * .5, s * .05, 0, 7); ink.fill();
+    eyes(x - s * .12, y, s, true);
+  }
+];
+
+/** Vrai s'il y a une icône à l'écran : quatre bougent, la boucle doit tourner. */
+let iconsShown = false, iconsPop = false;
+export const iconsLive = () => iconsShown;
+/** Une icône en train d'apparaître : à pleine cadence, pas à vingt images. */
+export const iconsPopping = () => iconsPop;
+
 function drawReperes(Rt) {
-  const S = view.look.icon, k = S / 10;
+  const S = ICON_PX * view.look.icon / ICON0, now = performance.now() / 1000;
+  iconsShown = iconsPop = false;
+  ink.textAlign = 'left';
+  ink.textBaseline = 'alphabetic';
   for (const r of liveReperes()) {
     const f = flatten(Rt, geoVec(r.lon, r.lat));
     if (Math.abs(f[2]) > 179.1) continue;
     const X = sx(f[0]), Y = sy(f[1]);
-    if (X < -30 || X > view.W + 30 || Y < -30 || Y > view.H + 30) continue;
-    starGlyph(ink, X, Y, S);
-    // la pointe de l'épingle sur la branche du haut, plus le halo
-    pinGlyph(ink, X, Y - S / 2 - 0.8 * k, k * 0.8);
+    if (X < -S || X > view.W + S || Y < -S || Y > view.H + S) continue;
+    iconsShown = true;
+    // L'apparition : l'icône grossit, dépasse un peu, puis se pose.
+    const a = Math.min(1, (Date.now() - r.at) / 350), k = (a < 1 ? 1 + Math.sin(a * Math.PI) * 0.35 : 1) * Math.min(1, a * 3);
+    if (a < 1) iconsPop = true;
+    if (k <= 0) continue;
+    ink.save();
+    ink.translate(X, Y - S * .55);
+    ink.scale(k, k);
+    ICONS[r.k % ICONS.length](0, 0, S, now);
+    ink.restore();
   }
 }
 

@@ -12,7 +12,7 @@ import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadWeather, profileShader } from './map.js';
-import { initInk, rescale, trace, grainsLive, recordTrait } from './ink.js';
+import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
@@ -121,13 +121,13 @@ function frame(now) {
 
   // Le piéton seul (il finit son pas après un glissé) ne redessine que
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
-  // Le petit arc (son) et les grains des hauts lieux ne redessinent, eux
-  // aussi, que l'encre.
-  const sounding = arcActive(), grainy = grainsLive();
+  // Le petit arc (son), les grains des hauts lieux et les icônes de REPÈRE
+  // ne redessinent, eux aussi, que l'encre.
+  const sounding = arcActive() || iconsPopping(), grainy = grainsLive() || iconsLive();
   const legsOnly = (walking || sounding || grainy) && !dirty && !animating;
   if (walking || sounding || grainy) animating = true;
 
-  // Les grains seuls : vingt images par seconde. Ils vont à 4 px/s, un pixel
+  // Grains et icônes seuls : vingt images par seconde. Ils vont à 4 px/s, un pixel
   // tous les quarts de seconde ; à 60, l'encre entière coûtait 2,5 cœurs du Pi.
   if (legsOnly) {
     if (walking || sounding || now - lastInk >= GRAIN_MS) { trace(centre()); lastInk = now; }

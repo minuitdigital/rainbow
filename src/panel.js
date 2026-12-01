@@ -17,7 +17,7 @@ import { brightest } from './zones.js';
 import { evenement, reglage } from './son.js';
 import { weatherReach, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
-import { measureRail } from './ink.js';
+import { measureRail, ICONS } from './ink.js';
 
 const byId = id => document.getElementById(id);
 const root = document.documentElement;
@@ -1114,8 +1114,11 @@ function repere() {
   if (byId('p-poeme').checked) { view.reperes = []; evenement('maison'); } // geste caché : POÈME + REPÈRE efface tout
   else if (hit >= 0) view.reperes.splice(hit, 1);
   else {
-    const [lon, lat] = centre();
-    view.reperes.push({ lon, lat, at: Date.now() });
+    // Une icône de la collection, jamais la même que la dernière posée.
+    const [lon, lat] = centre(), prev = view.reperes[view.reperes.length - 1];
+    let k;
+    do k = Math.floor(Math.random() * ICONS.length); while (prev && k === prev.k);
+    view.reperes.push({ lon, lat, at: Date.now(), k });
   }
   try { localStorage.setItem(REPERE_KEY, JSON.stringify(view.reperes)); }
   catch (e) { /* sans mémoire, le repère vit jusqu'au rechargement */ }
@@ -1127,6 +1130,7 @@ function loadReperes() {
     const a = JSON.parse(localStorage.getItem(REPERE_KEY) || '[]');
     if (Array.isArray(a)) view.reperes = a.filter(r =>
       typeof r.lon === 'number' && typeof r.lat === 'number' && typeof r.at === 'number');
+    for (const r of view.reperes) if (typeof r.k !== 'number') r.k = Math.floor(Math.random() * ICONS.length);
   } catch (e) { /* tant pis */ }
   view.reperes = liveReperes();
 }
