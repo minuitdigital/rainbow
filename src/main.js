@@ -181,10 +181,23 @@ window.__rainbow = true;
 
 const fallback = document.getElementById('fallback');
 
+// 1.2.1 : le voile noir du tableau se lève quand la carte est peinte, pas
+// avant que le demi-arc soit tracé (3,2 s). Au pire au bout de 15 s.
+const voile = document.getElementById('demarrage');
+function lever() {
+  if (voile.hidden || voile.classList.contains('leve')) return;
+  setTimeout(() => {
+    voile.classList.add('leve');
+    setTimeout(() => { voile.hidden = true; }, 2100);
+  }, Math.max(0, 3300 - performance.now()));
+}
+setTimeout(lever, 15000);
+
 if (!initMap(glCv, invalidate, noteLoad)) {
   fallback.innerHTML = 'Cette carte est calculée par le processeur graphique.'
                      + '<br>WebGL 2 n\'est pas disponible dans ce navigateur.';
   fallback.hidden = false;
+  lever();
 } else {
   initInk(inkCv);
   // Le panneau avant la main : les réglages mémorisés doivent être posés
@@ -208,6 +221,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
     if (uploadWeather()) {
       weatherArrived();
       invalidate();
+      requestAnimationFrame(() => requestAnimationFrame(lever));   // après l'image peinte
     }
   }, noteLoad);
 }
