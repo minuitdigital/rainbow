@@ -1094,10 +1094,35 @@ function teleportation() {
   evenement('tele');
 }
 
-// MAISON. Paris. Le nom de la ville n'est pas gravé.
+// MAISON. Là où est le tableau, trouvé par son adresse IP (ipwho.is, gratuit,
+// sans clé) ; sans réseau ou sans réponse, Paris. Le tableau seulement (« ?pi ») :
+// la page publique ne confie pas l'adresse de ses visiteurs. Gardé jusqu'au
+// prochain démarrage ; tant que rien n'est trouvé, chaque appui réessaie.
 const MAISON = { lon: 2.3522, lat: 48.8566 };
+let found = false, asking = false;
 
-function maison() { walkTo(MAISON.lon, MAISON.lat); evenement('maison'); }
+function locate() {
+  if (found || asking || !new URLSearchParams(location.search).has('pi')) return;
+  asking = true;
+  fetch('https://ipwho.is/', { signal: AbortSignal.timeout(8000) })
+    .then(r => r.json())
+    .then(o => {
+      if (o.success && Math.abs(o.latitude) <= 90 && Math.abs(o.longitude) <= 180) {
+        MAISON.lon = o.longitude; MAISON.lat = o.latitude; found = true;
+      }
+    })
+    .catch(() => {})
+    .finally(() => { asking = false; });
+}
+
+// Le même appui efface traits et icônes, et coupe un dessin en cours.
+function maison() {
+  locate();
+  view.traits = []; view.drawing = false;
+  view.reperes = []; saveReperes();
+  walkTo(MAISON.lon, MAISON.lat);
+  evenement('maison');
+}
 
 // REPÈRE. Pose un repère sous le piéton, ou l'efface s'il y en a un —
 // jugé À L'ÉCRAN, à la taille du signe. Vit un jour, mémorisé à part.
@@ -1120,9 +1145,13 @@ function repere() {
     do k = Math.floor(Math.random() * ICONS.length); while (prev && k === prev.k);
     view.reperes.push({ lon, lat, at: Date.now(), k });
   }
+  saveReperes();
+  repaint();
+}
+
+function saveReperes() {
   try { localStorage.setItem(REPERE_KEY, JSON.stringify(view.reperes)); }
   catch (e) { /* sans mémoire, le repère vit jusqu'au rechargement */ }
-  repaint();
 }
 
 function loadReperes() {
@@ -1270,6 +1299,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
   loadReperes();
   buildChips();
   initR12();
+  locate();
 
   // L'ADMIN par /admin, qui renvoie ici avec « ?admin ». Caché, pas protégé.
   const admin = new URLSearchParams(location.search).has('admin');
