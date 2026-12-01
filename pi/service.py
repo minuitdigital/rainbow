@@ -13,9 +13,11 @@ import glob
 import hashlib
 import json
 import os
+import select
 import struct
 import sys
 import threading
+import time
 
 try:
     import fcntl
@@ -44,6 +46,7 @@ led = None
 clients = set()
 lock = threading.Lock()
 switches = {}
+pad = {'a': [], 'b': []}   # la manette lue dans js0 : axes -1..1, boutons
 
 # Les réglages 1.2 de l'admin : le Pi fait foi. Hors du dépôt, pour ne
 # jamais gêner un `git pull`. Seulement ce qui diffère du code.
@@ -119,6 +122,48 @@ def no_dead_zone():
             print('  %s : %s' % (js, e))
 
 
+def read_pad():
+    """La manette passée à la page par /ws. Chromium tient chaque axe à 0
+    tant qu'il ne l'a pas vu près du milieu (kMinAxisResetValue, 0,1) : le
+    premier demi-tour d'un rotatif était perdu. js0 donne tout l'état dès
+    l'ouverture. Au plus un message par 20 ms, et seulement s'il a bougé."""
+    sent = {'a': [], 'b': []}
+    last = 0
+    while True:
+        try:
+            fd = os.open('/dev/input/js0', os.O_RDONLY)
+        except OSError:
+            time.sleep(2)
+            continue
+        no_dead_zone()
+        try:
+            while True:
+                if select.select([fd], [], [], 0.02)[0]:
+                    e = os.read(fd, 8)
+                    if len(e) < 8:
+                        break
+                    _, v, t, n = struct.unpack('IhBB', e)
+                    key, val = ('b', v != 0) if t & 1 else ('a', round(v / 32767, 3))
+                    with lock:
+                        pad[key] += [0] * (n + 1 - len(pad[key]))
+                        pad[key][n] = val
+                now = time.monotonic()
+                if now - last < 0.02:
+                    continue
+                with lock:
+                    moved = pad['b'] != sent['b'] or len(pad['a']) != len(sent['a']) or any(
+                        abs(x - y) > 0.004 for x, y in zip(pad['a'], sent['a']))
+                    snap = {'a': list(pad['a']), 'b': list(pad['b'])}
+                if moved:
+                    broadcast({'k': 'pad', 'v': snap})
+                    sent, last = snap, now
+        except OSError:
+            pass
+        os.close(fd)
+        with lock:
+            pad['a'], pad['b'] = [], []
+
+
 class Handler(serve.Handler):
 
     def reply_json(self, code, obj):
@@ -184,6 +229,8 @@ class Handler(serve.Handler):
         no_dead_zone()
         with lock:
             try:
+                if pad['a']:
+                    send(self.wfile, {'k': 'pad', 'v': pad})
                 for name in SWITCH:
                     if name in switches:
                         send(self.wfile, {'k': name, 'v': not switches[name].is_pressed})
@@ -204,6 +251,8 @@ if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
     start_gpio()
     no_dead_zone()
+    if fcntl is not None:
+        threading.Thread(target=read_pad, daemon=True).start()
     print('Estimateur — service du Pi\n  http://localhost:%d/?pi\n' % port)
     try:
         with serve.Server(('', port), Handler) as httpd:
