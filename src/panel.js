@@ -625,6 +625,11 @@ function loadKnobs() {
   if (!o) return;
   // Sensibilité inversée le 1/12 : la valeur gardée d'avant (sans « sens ») disait l'inverse.
   if (!o.sens) delete o['s-seuil'];
+  // Sur le tableau, la plaque fait foi : ses commandes arrivent du service
+  // (js0, GPIO) dès la connexion. On ne garde que l'admin (DECISIONS §14).
+  if (new URLSearchParams(location.search).has('pi'))
+    for (const k of ['belief', 'couleur', 'porte', 'iface', 'poeme', 'temps',
+                     's-terres', 's-mer', 's-franges', 's-seuil', 's-icon', 's-zoom']) delete o[k];
   for (const id of Object.keys(KNOBS))
     if (typeof o[id] === 'number') byId(id).value = bound(o[id], 0, 100);
   if (o.belief && typeof o.belief.m === 'number') Object.assign(view.belief, o.belief);

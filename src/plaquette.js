@@ -5,6 +5,7 @@
 //  entrée de `plaque`, comme le Pi : aucune logique ici. L'état se lit dans
 //  les curseurs et cases de RÉGLAGES (cachés hors de /admin), seuls à le tenir.
 //  Ni ZOOM, ni joystick, ni ALLUMAGE. Les flèches restent au piéton (chrome.js).
+//  Sur téléphone (≤ 700 px), deux moitiés, une à la fois (POUR-ORCA §12).
 // =========================================================================
 
 import { plaque } from './panel.js';
@@ -33,6 +34,9 @@ const CMDS = [
   ['POÈME', 's', 'poeme', 'p-poeme']
 ];
 
+// Téléphone : la première moitié, dans son ordre ; tout le reste va dans la seconde.
+const HALF1 = ['meteo', 'legendes', 'chance', 'arcEnCiel', 'teleportation', 'repere', 'maison', 'temps'];
+
 // HORAIRE : trois positions, à 0, 50 et 100 % de la course.
 const POS = ['hier', 'maintenant', 'demain'];
 const horaire = () => 50 * Math.max(0, POS.findIndex(k => byId('t-' + k).checked));
@@ -42,21 +46,39 @@ const KNOB = '<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="17"/><line cla
 const PUSH = '<svg viewBox="0 0 30 30"><circle class="ring" cx="15" cy="15" r="14"/><circle cx="15" cy="15" r="10"/></svg>';
 const SW = '<svg viewBox="0 0 44 22"><rect class="ring" x=".75" y=".75" width="42.5" height="20.5" rx="10.25"/><circle class="lev" cx="11" cy="11" r="7"/></svg>';
 
-/** `relayout` : le piéton se recentre quand la plaquette se replie. */
-export function initPlaquette(relayout) {
+const CHEVRON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4"/></svg>';
+
+export function initPlaquette() {
   if (new URLSearchParams(location.search).has('pi')) return;
 
   const root = document.createElement('aside');
   root.id = 'plaquette';
   root.className = 'plaquette';
   root.setAttribute('aria-label', 'La plaque');
-  root.innerHTML = '<button type="button" class="grip" aria-expanded="true" aria-label="Replier la plaque"><span></span></button><div class="cells"></div>';
+  root.dataset.half = '1';
+  root.innerHTML = '<button type="button" class="grip" aria-expanded="true" aria-label="Replier la plaque"><span></span></button>' +
+    `<button type="button" class="half" aria-label="L'autre moitié de la plaque">${CHEVRON}</button>` +
+    '<div class="cells"></div><div class="touche" aria-live="polite"></div>';
   const cells = root.querySelector('.cells');
+
+  // La valeur touchée, sous la plaquette (au-dessus sur téléphone), le temps
+  // qu'on la touche — comme celle du tableau (pi.js), sans chiffre sur le bouton.
+  const tag = root.lastChild;
+  let tagTimer = 0;
+  const show = text => {
+    tag.textContent = text;
+    tag.classList.add('on');
+    clearTimeout(tagTimer);
+    tagTimer = setTimeout(() => tag.classList.remove('on'), 1500);
+  };
   const shows = [];   // une fonction par commande, qui la redessine d'après l'état
 
   for (const [lab, kind, k, id] of CMDS) {
     const box = document.createElement('div');
     box.className = 'cell';
+    const h1 = HALF1.indexOf(k);
+    box.dataset.half = h1 >= 0 ? '1' : '2';
+    box.style.setProperty('--o', h1 >= 0 ? h1 : 0);
     const nom = lab.charAt(0) + lab.slice(1).toLowerCase();
     box.innerHTML = `<span class="lab">${kind === 'p' ? lab : `<i>–</i>${lab}<i>+</i>`}</span>` +
       `<button type="button" class="ctl ${kind}" aria-label="${nom}">${kind === 'k' ? KNOB : kind === 'p' ? PUSH : SW}</button>`;
@@ -64,7 +86,7 @@ export function initPlaquette(relayout) {
     cells.append(box);
 
     if (kind === 'p') {
-      ctl.addEventListener('click', () => plaque[k]());
+      ctl.addEventListener('click', () => { plaque[k](); show(lab); });
       continue;
     }
     if (kind === 's') {
@@ -73,7 +95,11 @@ export function initPlaquette(relayout) {
         ctl.classList.toggle('on', input.checked);
         ctl.setAttribute('aria-pressed', String(input.checked));
       });
-      ctl.addEventListener('click', () => { plaque[k](!input.checked); render(); });
+      ctl.addEventListener('click', () => {
+        plaque[k](!input.checked);
+        render();
+        show(lab + (input.checked ? ' ON' : ' OFF'));
+      });
       continue;
     }
 
@@ -93,6 +119,7 @@ export function initPlaquette(relayout) {
       if (id) plaque[k](p);
       else { shown = p; if (posOf(p) !== posOf(horaire())) plaque.temps(posOf(p)); }
       render();
+      show(lab + ' ' + (id ? Math.round(get()) + ' %' : posOf(shown ?? horaire())));
     };
     let drag = null;
     ctl.addEventListener('pointerdown', e => {
@@ -121,7 +148,9 @@ export function initPlaquette(relayout) {
     const open = root.classList.toggle('folded') === false;
     grip.setAttribute('aria-expanded', String(open));
     grip.setAttribute('aria-label', open ? 'Replier la plaque' : 'Déplier la plaque');
-    relayout();
+  });
+  root.querySelector('.half').addEventListener('click', () => {
+    root.dataset.half = root.dataset.half === '1' ? '2' : '1';
   });
 
   document.body.append(root);

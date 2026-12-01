@@ -40,7 +40,10 @@ export function initPi(invalidate) {
     ws.onmessage = e => {
       const { k, v } = JSON.parse(e.data);
       if (k === 'reglages') return applyR12(v);   // l'admin, en direct
-      if (k === 'pad') { wsPad = { axes: v.a, buttons: v.b.map(p => ({ pressed: p })) }; return; }
+      // Premier état de js0 : la position réelle de chaque rotatif, posée sans libellé
+      // (même si l'API Gamepad, qui tient les axes à 0 au départ, a parlé avant).
+      if (k === 'pad' && !wsPad) for (const x in sent) delete sent[x];
+      if (k === 'pad') { wsPad ={ axes: v.a, buttons: v.b.map(p => ({ pressed: p })) }; return; }
       if (typeof plaque[k] !== 'function') return;
       plaque[k](v);
       if (v === undefined) show(k, '');
