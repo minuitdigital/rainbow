@@ -487,20 +487,19 @@ const NOTES = {
     nom: 'la formule de la présence',
     quoi: 'La présence est le chiffre que la carte peint — 0 à 1. Voici '
         + 'd’où il vient.',
-    pre: 'présence = S · (B·météo + B·légende)\n'
-       + '         + B · chance · flaque · max(S, B·fuite)',
+    pre: 'Arc-en-ciel = soleil × (météo + légende)\n'
+       + '            + chance × ici × max(soleil, fuite)',
     defs: [
-      ['présence', 'ce que la carte colore, de 0 à 1'],
-      ['S',        'le soleil, ouvert de 0° à 42°'],
-      ['B',        'le bouton de la croyance de chaque terme, ramené à 100 % ; '
-                 + 'devant la fuite, c’est CHANCE'],
+      ['Arc-en-ciel', 'la présence, ce que la carte colore, de 0 à 1'],
+      ['soleil',   'ouvert de 0° à 42°'],
       ['météo',    'pluie du voisinage × trouée'],
       ['légende',  'le haut lieu le plus proche'],
       ['chance',   'un bruit lent, seuillé en poches'],
-      ['flaque',   'décroît en s’éloignant du piéton'],
+      ['ici',      'la flaque : décroît en s’éloignant du piéton'],
       ['fuite',    'ce que la porte laisse passer la nuit']
-    ]
-    // Pas de `pourquoi` : la formule se suffit, la feuille finit sur les symboles.
+    ],
+    pourquoi: 'MÉTÉO, LÉGENDES et CHANCE pèsent chacun sur leur mot, ramenés à '
+            + '100 % ; CHANCE pèse aussi sur la fuite.'
   },
 
   px: {

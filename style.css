@@ -686,18 +686,19 @@ html.pi { background: #000; }
 /* Formule ouverte : la carte passe en noir et blanc. */
 html.formule canvas { filter: grayscale(1); }
 
-/* L'écran de la formule : un registre de la page, centré, deux tiers de la
-   largeur, la carte (en noir et blanc, plus bas) visible tout autour. */
+/* L'écran de la formule, en mots (formule-mots.html) : un registre centré,
+   fond opaque, la carte (en noir et blanc, plus bas) visible tout autour. */
 .fecran { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
-.fbox { width: 66%; max-width: 760px; }
-.fx { text-align: center; padding: 30px 8px 24px; font-size: 26px; letter-spacing: 0;
-      white-space: nowrap; -webkit-text-stroke: .5px currentColor; }
-.fx .t { padding: 0 4px; }
+.fbox { width: 72%; background: #ebedf0; }
+.fbox .head { background: #fff; }
+.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: 22px; letter-spacing: 0;
+      line-height: 1.9; white-space: nowrap; -webkit-text-stroke: .4px currentColor; }
+.fx .t { padding: 1px 6px; }
 .fx .op { color: var(--ink-soft); }
 .flegende { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; padding: 12px 12px 14px;
       border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.35; color: #3b424b; }
-.flegende div { display: flex; gap: 8px; align-items: baseline; }
-.flegende b { font-weight: normal; color: var(--ink); padding: 0 4px; flex: none; }
+.flegende div { display: flex; flex-direction: column; gap: 3px; }
+.flegende b { font-weight: normal; color: var(--ink); padding: 0 4px; align-self: flex-start; }
 .fecran .rouge { background: #ff5a4e; } .fecran .orange { background: #ff9f1c; }
 .fecran .jaune { background: #ffd60a; } .fecran .vert { background: #2ec27e; }
 .fecran .bleu { background: #5b8cff; } .fecran .violet { background: #a46bf0; }

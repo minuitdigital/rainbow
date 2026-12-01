@@ -597,16 +597,18 @@
 <div class="fecran" id="formule-ecran" hidden>
   <div class="box fbox">
     <div class="head"><span>formule</span><em>présence, de 0 à 1</em></div>
-    <div class="fx">P <span class="op">=</span> <span class="t rouge">S</span><span class="op">·(</span><span class="t orange">B</span> <span class="t orange">M</span> <span class="op">+</span> <span class="t jaune">B</span> <span class="t jaune">L</span><span class="op">)</span> <span class="op">+</span> <span class="t vert">B</span> <span class="t vert">C</span> <span class="t bleu">F</span><span class="op">·max(</span><span class="t rouge">S</span><span class="op">,</span> <span class="t vert">B</span> <span class="t violet">&phi;</span><span class="op">)</span></div>
+    <div class="fx">
+      <div>Arc-en-ciel <span class="op">=</span> <span class="t rouge">soleil</span><span class="op"> × (</span><span class="t orange">météo</span> <span class="op">+</span> <span class="t jaune">légende</span><span class="op">)</span></div>
+      <div><span class="op">+ </span><span class="t vert">chance</span><span class="op"> × </span><span class="t bleu">ici</span><span class="op"> × max(</span><span class="t rouge">soleil</span><span class="op">, </span><span class="t violet">fuite</span><span class="op">)</span></div>
+    </div>
     <div class="flegende">
-      <div><b>P</b>présence d'un arc-en-ciel</div>
-      <div><b class="rouge">S</b>soleil, de 0° à 42°</div>
-      <div><b class="orange">M</b>météo : pluie et trouée</div>
-      <div><b class="jaune">L</b>légende la plus proche</div>
-      <div><b class="vert">C</b>chance</div>
-      <div><b class="bleu">F</b>autour de nous</div>
-      <div><b class="violet">&phi;</b>chance sans soleil</div>
-      <div><b>B</b>bouton de l'algorithme</div>
+      <div><b class="rouge">soleil</b>entre l'horizon et 42°</div>
+      <div><b class="orange">météo</b>la pluie et la trouée</div>
+      <div><b class="jaune">légende</b>le haut lieu le plus proche</div>
+      <div><b class="vert">chance</b>ce que vous portez</div>
+      <div><b class="bleu">ici</b>autour du piéton</div>
+      <div><b class="violet">fuite</b>la chance sans soleil</div>
+      <div><b>boutons</b>MÉTÉO, LÉGENDES et CHANCE pèsent sur leur mot</div>
     </div>
   </div>
 </div>
@@ -662,16 +664,18 @@
       <dt>légende</dt><dd>la croyance attachée au lieu : ce qu'on raconte</dd>
       <dt>chance</dt><dd>ce que vous portez sur vous : ce qui n'a pas de raison</dd>
     </dl>
-    <p>La formule exacte, celle que montre FORMULE :</p>
-    <pre>P = S·(B M + B L) + B C F·max(S, B φ)</pre>
+    <p>La formule, celle que montre FORMULE :</p>
+    <pre>Arc-en-ciel = soleil × (météo + légende)
+            + chance × ici × max(soleil, fuite)</pre>
     <dl class="terms">
-      <dt>P</dt><dd>la présence, de 0 à 1 : ce que la carte peint</dd>
-      <dt>S</dt><dd>le soleil, ouvert de 0° à 42°</dd>
-      <dt>M · L · C</dt><dd>la météo, la légende du haut lieu le plus proche, la chance</dd>
-      <dt>F</dt><dd>la flaque autour du piéton</dd>
-      <dt>φ</dt><dd>la fuite</dd>
-      <dt>B</dt><dd>le bouton de chaque terme, ramené à 100 % ; devant φ, c'est CHANCE</dd>
+      <dt>Arc-en-ciel</dt><dd>de 0 à 1 : la présence, ce que la carte peint</dd>
+      <dt>soleil</dt><dd>ouvert de 0° à 42°</dd>
+      <dt>météo · légende · chance</dt><dd>la pluie et la trouée, le haut lieu le plus proche, ce que vous portez</dd>
+      <dt>ici</dt><dd>la flaque autour du piéton</dd>
+      <dt>fuite</dt><dd>ce que la porte laisse passer</dd>
     </dl>
+    <p>Chaque bouton pèse sur son mot : MÉTÉO sur la météo, LÉGENDES sur la
+      légende, CHANCE sur la chance et sur la fuite.</p>
     <p>Une <b>somme</b> et non un produit : avec un produit, un seul zéro
       éteindrait tout, et qui ne croirait qu'aux légendes ne verrait rien
       nulle part.</p>
