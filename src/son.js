@@ -21,7 +21,9 @@ const CENTRE = Math.sqrt(F0[0] * F0[5]);
 // Le fond (souffle et six notes) par rapport aux sons de seuil : 0,5 = 6 dB plus bas.
 const FOND = 0.5;
 
-export const reglage = { volume: 0.6, ecart: 0.6, muet: false };
+// `gris` : COULEUR sur – coupe tout le son (DECISIONS §13).
+export const reglage = { volume: 0.6, ecart: 0.6, muet: false, gris: false };
+const muet = () => reglage.muet || reglage.gris;
 
 // L'écart étiré autour du centre : l'ordre reste vrai, l'écart ne l'est plus.
 const etire = () => 1 + 3.5 * reglage.ecart;
@@ -85,7 +87,7 @@ function demarrer() {
   if (ctx) { ctx.resume(); return; }
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   const master = ctx.createGain();
-  master.gain.value = reglage.muet ? 0 : reglage.volume;
+  master.gain.value = muet() ? 0 : reglage.volume;
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = 0.01; comp.release.value = 0.3;
   master.connect(comp).connect(ctx.destination);
@@ -341,7 +343,7 @@ const dernier = {};
 /** Un seuil franchi. Son pas démarré, ou coupé : rien. */
 export function evenement(id) {
   const sn = SEUILS[id];
-  if (!sn || !nodes || reglage.muet) return;
+  if (!sn || !nodes || muet()) return;
   const t = performance.now() / 1000;
   if (dernier[id] !== undefined && t - dernier[id] < sn.garde) return;
   dernier[id] = t;
@@ -451,7 +453,7 @@ function tick() {
     niveauxArc[i] = Math.min(1, notes * tremble * 1.4);
   });
   if (arcActive()) wake();
-  nodes.master.gain.setTargetAtTime(reglage.muet ? 0 : reglage.volume, now, 0.05);
+  nodes.master.gain.setTargetAtTime(muet() ? 0 : reglage.volume, now, 0.05);
 }
 
 /** Ce que chante la bande i (0 rouge … 5 violet), pour le petit arc : la note, ou son éclat. */

@@ -70,12 +70,12 @@ export const view = {
    *    land   idem pour les terres
    *    fine   gain sur les octaves profondes du grain, au zoom
    *    seuil  sous cette presence, pas de couleur du tout
-   *    franges tours de palette dans l'irisation
+   *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
    *           cercle des teintes
    */
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
-          sea: 1, land: 1, fine: 1, seuil: 0.6, franges: 1.35, dot: 0 },
+          sea: 1, land: 1, fine: 1, seuil: 0.6, franges: 0, dot: 0 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',

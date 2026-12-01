@@ -213,10 +213,10 @@
             <label for="s-mer">Contraste Mer</label>
             <input id="s-mer" type="range" min="0" max="100" value="50"><output id="o-mer">&#8212;</output>
           </div>
-          <!-- Tours de palette. Au-delà de deux, l'arc-en-ciel couvre le sujet. -->
+          <!-- Phase de la palette : un seul tour, le bouton le fait tourner. -->
           <div class="dial">
             <label for="s-franges" id="l-franges">Irisation</label>
-            <input id="s-franges" type="range" min="0" max="100" value="33"><output id="o-franges">&#8212;</output>
+            <input id="s-franges" type="range" min="0" max="100" value="0"><output id="o-franges">&#8212;</output>
           </div>
           <!-- Seuil d'allumage : à 0 % partout, à 100 % les seuls points
                les plus forts. -->
@@ -710,11 +710,13 @@
 
     <h2>Les couleurs</h2>
     <p>L'irisation ne code aucune valeur. C'est une palette d'interférence,
-      comme un film d'huile sur l'eau, et elle boucle. Ce qui dit la force,
-      c'est l'<b>intensité</b> de la tache, pas sa teinte.</p>
+      comme un film d'huile sur l'eau, qui ne fait qu'un tour : une couleur n'y
+      revient jamais deux fois. Le bouton <b>IRISATION</b> fait tourner ses
+      couleurs. Ce qui dit la force, c'est l'<b>intensité</b> de la tache, pas
+      sa teinte.</p>
     <p>L'interrupteur <b>COULEUR</b> change d'encodage. Sur +, l'irisation.
       Sur –, le dégradé : la force passe par la densité, en paliers et en
-      points.</p>
+      points. Et le son se tait.</p>
 
     <h2>Les étiquettes</h2>
     <p>Une tache porte de une à cinq étiquettes. Ce ne sont pas cinq mesures

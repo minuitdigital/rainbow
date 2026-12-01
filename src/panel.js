@@ -126,10 +126,9 @@ const KNOBS = {
   's-tache':    { fmt: t => Math.round(tween(0.3, 1.6, t) * 100) + ' %',
                   apply: t => { view.look.tache = tween(0.3, 1.6, t); repaint(); } },
 
-  // COMBIEN DE FOIS LA PALETTE FAIT LE TOUR (ordre d'interférence).
-  // Au-delà de deux tours la carte devient illisible.
-  's-franges':  { fmt: t => Math.round(t * 100) + ' %',
-                  apply: t => { view.look.franges = tween(0.30, 3.50, t); repaint(); } },
+  // IRISATION : la palette ne fait qu'un tour ; le bouton la fait tourner (phase, 0 à 1 tour).
+  's-franges':  { fmt: t => Math.round(t * 360) + '°',
+                  apply: t => { view.look.franges = t; repaint(); } },
 
   // LA SENSIBILITÉ — le seuil, à l'envers : sur –, seul le plus fort se colore
   // (DECISIONS §13). Sous le seuil, du papier. La course
@@ -189,10 +188,11 @@ const KNOBS = {
 const SEUIL_MAX = 0.7;
 
 // COULEUR. ON, l'irisation ; OFF, le dégradé : la force passe par la
-// densité, en paliers et en points.
+// densité, en paliers et en points — et le son se tait.
 function showCouleur() {
   const on = byId('s-couleur').checked;
   view.look.grey = on ? 0 : 1;
+  reglage.gris = !on;
   byId('o-couleur').textContent = on ? 'ON' : 'OFF';
   // Sans teinte, saturation et irisation n'agissent plus : on les éteint.
   for (const k of ['colour', 'franges']) {

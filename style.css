@@ -660,11 +660,13 @@ body.bare .rail { display: none; }
 }
 .plein:hover { opacity: 1; color: var(--ink); border-color: var(--ink); }
 
-/* La commande qu'on vient de toucher sur le tableau (src/pi.js), à côté du plein écran. */
+/* La commande qu'on vient de toucher sur le tableau (src/pi.js), en bas au centre. */
 .touche {
   position: fixed;
   z-index: 3;
-  left: calc(10px + env(safe-area-inset-left, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   color: var(--ink-soft);
   letter-spacing: .05em;

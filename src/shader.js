@@ -26,7 +26,7 @@ uniform mat3  uRot;
 uniform float uDecl, uSublon, uDrift, uDriftC, uDetail;
 uniform float uFine;                   // la finesse : 0 au monde, plein de près
 uniform float uSeuil;                  // sous cette presence, du papier
-uniform float uFranges;                // tours de palette — l'ordre d'interférence
+uniform float uFranges;                // IRISATION : phase de la palette, en tours
 uniform float uSat, uTache, uGrey;     // l'allure : teinte, force, encodage
 uniform float uPorte;                  // 1 = tracer le couloir du soleil
 uniform vec2  uCouloir;                // x = ecart des points, y = epaisseur
@@ -297,10 +297,10 @@ void main(){
     } else {
       field = fv;
 
-      // Irisation : palette cosinus parcourue uFranges fois, decalee par un
-      // bruit lent, comme de l'huile sur l'eau. Le nombre de tours ne
-      // suit pas le zoom.
-      float k = kt * uFranges + vnoise(sp * 0.55) * 0.40 + uDrift * 0.03;
+      // Irisation : palette cosinus parcourue une seule fois, bruit lent
+      // compris (0,75 + 0,15 < 1 tour : aucune teinte ne revient), comme de
+      // l'huile sur l'eau. uFranges la fait tourner (phase, 0 a 1 tour).
+      float k = kt * 0.75 + vnoise(sp * 0.55) * 0.15 + uFranges + uDrift * 0.03;
       // PALETTE : phase arrondie a uPal crans par tour, en bandes franches.
       if(uPal > 0.5) k = floor(k * uPal + 0.5) / uPal;
       vec3 c = 0.5 + 0.5 * cos(6.28318 * k + vec3(0.0, 2.0944, 4.1888));
