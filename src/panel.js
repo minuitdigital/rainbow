@@ -603,7 +603,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, clock: clockWanted, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pix: view.pix, pal: view.pal, coasts: view.coasts, pi: piDone };
+                pix: view.pix, pal: view.pal, coasts: view.coasts, pi: piDone, sens: 1 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -618,6 +618,8 @@ function loadKnobs() {
     piDone = true;
   }
   if (!o) return;
+  // Sensibilité inversée le 1/12 : la valeur gardée d'avant (sans « sens ») disait l'inverse.
+  if (!o.sens) delete o['s-seuil'];
   for (const id of Object.keys(KNOBS))
     if (typeof o[id] === 'number') byId(id).value = bound(o[id], 0, 100);
   if (o.belief && typeof o.belief.m === 'number') Object.assign(view.belief, o.belief);
