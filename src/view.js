@@ -150,7 +150,8 @@ export const r12 = {
   taille: 5.5,     // px, côté d'un grain (ICÔNES au réglage d'usine)
   vitesse: 4,      // px/s au départ
   portee: 1.6,     // près d'un haut lieu : jusqu'à … × son rayon
-  graisse: 800,    // graisse du texte au plus près (300 au bord)
+  nom: 28,         // px, le nom d'un haut lieu (frappe)
+  frappe: 22,      // lettres par seconde ; l'effacement va 4 fois plus vite
   anneaux: 0.7,    // anneaux par seconde : 0,3 + p × ceci
   rayon: 55,       // px, rayon final d'un anneau
   duree: 1.4,      // s, vie d'un anneau

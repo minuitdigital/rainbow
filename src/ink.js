@@ -21,8 +21,8 @@ let ink = null;
 
 export function initInk(canvas) {
   ink = canvas.getContext('2d');
-  // Le canevas ne charge pas une police de lui-même : Inter (texte près d'un haut lieu).
-  document.fonts?.load('16px Inter').catch(() => {});
+  // Le canevas ne charge pas une police de lui-même : Fragment Mono (texte près d'un haut lieu).
+  document.fonts?.load('16px "Fragment Mono"').catch(() => {});
   return ink;
 }
 
@@ -341,8 +341,8 @@ function drawGrains(l, X, Y, now) {
 }
 
 // PRÈS D'UN HAUT LIEU (POUR-ORCA §9). Le plus proche du piéton, à moins de
-// `r12.portee` fois son rayon, dit son nom, sa phrase et sa source, d'autant
-// plus gras qu'on approche ; il émet des anneaux à six bandes.
+// `r12.portee` fois son rayon, dit son nom, sa phrase et sa source (la frappe) ;
+// il émet des anneaux à six bandes.
 const halos = [];              // { l, b } : le lieu, la naissance en s
 let haloWait = 0;
 
@@ -393,29 +393,53 @@ function wrapText(t, max) {
   return out;
 }
 
-function drawNear(l, p, Rt, boxes) {
+// La frappe (DECISIONS §13) : le nom puis la phrase s'écrivent lettre à lettre,
+// et s'effacent quatre fois plus vite en partant ; un autre lieu attend que
+// l'ancien soit effacé.
+const tw = { l: null, n: 0 };
+
+/** Vrai tant qu'un texte de haut lieu est à l'écran : la boucle doit tourner. */
+export const typeLive = () => tw.l !== null;
+
+function drawNear(near, p, Rt, boxes, dt, now) {
+  const v = r12.frappe;
+  if (p > 0 && near === tw.l) tw.n += dt * v;
+  else if (p > 0 && !tw.l) { tw.l = near; tw.n = 0; }
+  else if (tw.l) { tw.n -= dt * v * 4; if (tw.n <= 0) { tw.l = p > 0 ? near : null; tw.n = 0; } }
+  const l = tw.l;
+  if (!l) return;
+  const full = l.nom.length + 1 + l.dit.length;
+  tw.n = Math.min(full + 12, tw.n);
   const q = flatten(Rt, l.v);
   if (Math.abs(q[2]) > 179.1) return;
-  const e = Math.pow(p, 0.8);
-  const w = Math.round((300 + e * (r12.graisse - 300)) / 100) * 100, sz = 13 + e * 7;
-  const x = Math.min(view.W - 330, sx(q[0]) + 18), y = Math.max(30, sy(q[1]) - 40);
+  const n = Math.floor(tw.n), done = n >= full;
+  const sz = r12.nom, sp = 13;
+  const x = Math.min(view.W - 340, sx(q[0]) + 18), y = Math.max(sz + 4, sy(q[1]) - 48);
   const say = (t, X, Y) => { ink.strokeText(t, X, Y); ink.fillText(t, X, Y); };
-  ink.globalAlpha = 0.35 + 0.65 * e;
   ink.textAlign = 'left'; ink.textBaseline = 'alphabetic';
   ink.lineWidth = 4; ink.lineJoin = 'round';
-  ink.strokeStyle = 'rgba(244,243,239,0.9)';    // liseré papier : lisible sur les terres
+  ink.strokeStyle = 'rgba(244,243,239,0.92)';   // liseré papier : lisible sur les terres
   ink.fillStyle = K;
-  ink.font = `${w} ${sz}px Inter, system-ui, sans-serif`;
-  say(l.nom, x, y);
-  ink.font = `${w} ${sz * 0.8}px Inter, system-ui, sans-serif`;
-  const lines = wrapText(l.dit, 300);
-  lines.forEach((t, i) => say(t, x, y + sz * 1.15 + i * sz * 1.05));
-  ink.font = '400 11px Inter, system-ui, sans-serif';
-  ink.fillStyle = '#6b6a66';
-  const ys = y + sz * 1.15 + lines.length * sz * 1.05 + 4;
-  say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
+  ink.font = `400 ${sz}px ${FACE}`;
+  const name = l.nom.slice(0, n);
+  say(name, x, y);
+  let cx = x + ink.measureText(name).width, cy = y, ch = sz;
+  ink.font = `400 ${sp}px ${FACE}`;
+  const phr = l.dit.slice(0, Math.max(0, n - l.nom.length - 1));
+  const lines = phr ? wrapText(phr, 300) : [];
+  lines.forEach((t, i) => {
+    cy = y + sp * 1.7 + i * sp * 1.3; say(t, x, cy);
+    cx = x + ink.measureText(t).width; ch = sp;
+  });
+  if (!done || Math.floor(now * 2) % 2) ink.fillRect(cx + 2, cy - ch * 0.75, 1.5, ch * 0.85);   // le curseur
+  let ys = cy;
+  if (done) {
+    ink.font = `400 11px ${FACE}`;
+    ink.fillStyle = '#8a8984';
+    ys = y + sp * 1.7 + lines.length * sp * 1.3 + 4;
+    say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
+  }
   boxes.push([x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
-  ink.globalAlpha = 1;
 }
 
 function drawLegends(boxes, Rt) {
@@ -477,7 +501,7 @@ function drawLegends(boxes, Rt) {
     ink.fillText(l.dit, tx, Y + 15);
   }
   for (const l of before) grains.delete(l);       // hors de vue : plus de grains
-  if (p > 0) drawNear(near, p, Rt, boxes);
+  drawNear(near, p, Rt, boxes, grainDt, now);
 }
 
 // ---------------------------------------------------------- les villes

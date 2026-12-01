@@ -1178,7 +1178,7 @@ export function pietine() {
 // Ailleurs (GitHub Pages, serve.py) /reglages n'existe pas : tiroir caché.
 const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
                   vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s',
-                  portee: v => '× ' + v, graisse: v => v, anneaux: v => '+ ' + v + ' /s',
+                  portee: v => '× ' + v, nom: v => v + ' px', frappe: v => v + ' /s', anneaux: v => '+ ' + v + ' /s',
                   rayon: v => v + ' px', duree: v => v + ' s',
                   eclats: v => v, eclatV: v => v + ' px/s', eclatVie: v => v + ' s' };
 

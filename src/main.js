@@ -12,7 +12,7 @@ import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadWeather, profileShader } from './map.js';
-import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive } from './ink.js';
+import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive, typeLive } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
@@ -124,7 +124,7 @@ function frame(now) {
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
   // Le petit arc (son), les grains des hauts lieux et les icônes de REPÈRE
   // ne redessinent, eux aussi, que l'encre.
-  const sounding = arcActive() || iconsPopping(), grainy = grainsLive() || iconsLive() || halosLive();
+  const sounding = arcActive() || iconsPopping(), grainy = grainsLive() || iconsLive() || halosLive() || typeLive();
   const legsOnly = (walking || sounding || grainy) && !dirty && !animating;
   if (walking || sounding || grainy) animating = true;
 
