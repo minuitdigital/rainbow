@@ -7,8 +7,8 @@
 // =========================================================================
 
 import { view, beliefWeights, faceNorth, centre, centreVec, sx, sy,
-         simDate, drift, driftChance, liveReperes,
-         beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget } from './view.js';
+         simDate, drift, driftChance,
+         beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
 import { GAIN, SUN_MAX, SPILL_DEG, openFor, nearestLegend,
          LEGEND_POINTS, solar } from './sky.js';
 import { flatten, matT, geoVec } from './projection.js';
@@ -17,7 +17,7 @@ import { brightest } from './zones.js';
 import { evenement, reglage } from './son.js';
 import { weatherReach, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
-import { measureRail } from './ink.js';
+import { measureRail, ICONS, iconPx, eraseIcon } from './ink.js';
 
 const byId = id => document.getElementById(id);
 const root = document.documentElement;
@@ -126,15 +126,15 @@ const KNOBS = {
   's-tache':    { fmt: t => Math.round(tween(0.3, 1.6, t) * 100) + ' %',
                   apply: t => { view.look.tache = tween(0.3, 1.6, t); repaint(); } },
 
-  // COMBIEN DE FOIS LA PALETTE FAIT LE TOUR (ordre d'interférence).
-  // Au-delà de deux tours la carte devient illisible.
-  's-franges':  { fmt: t => Math.round(t * 100) + ' %',
-                  apply: t => { view.look.franges = tween(0.30, 3.50, t); repaint(); } },
+  // IRISATION : la palette ne fait qu'un tour ; le bouton la fait tourner (phase, 0 à 1 tour).
+  's-franges':  { fmt: t => Math.round(t * 360) + '°',
+                  apply: t => { view.look.franges = t; repaint(); } },
 
-  // LA SENSIBILITÉ — le seuil : sous cette présence, du papier. La course
+  // LA SENSIBILITÉ — le seuil, à l'envers : sur –, seul le plus fort se colore
+  // (DECISIONS §13). Sous le seuil, du papier. La course
   // s'arrête à SEUIL_MAX et non à 1, où plus rien ne s'allumait.
   's-seuil':    { fmt: t => Math.round(t * 100) + ' %',
-                  apply: t => { view.look.seuil = t * SEUIL_MAX; repaint(); } },
+                  apply: t => { view.look.seuil = (1 - t) * SEUIL_MAX; repaint(); } },
 
   // LA FINESSE : un gain sur ce que le zoom révèle ; sans effet au monde
   // entier. Milieu du rail = usine.
@@ -187,11 +187,11 @@ const KNOBS = {
  */
 const SEUIL_MAX = 0.7;
 
-// COULEUR. ON, l'irisation ; OFF, le dégradé : la force passe par la
-// densité, en paliers et en points.
+// COULEUR. ON, la tache irisée ; OFF, plus de tache (la carte dessous) et le son se tait.
 function showCouleur() {
   const on = byId('s-couleur').checked;
   view.look.grey = on ? 0 : 1;
+  reglage.gris = !on;
   byId('o-couleur').textContent = on ? 'ON' : 'OFF';
   // Sans teinte, saturation et irisation n'agissent plus : on les éteint.
   for (const k of ['colour', 'franges']) {
@@ -487,19 +487,20 @@ const NOTES = {
     nom: 'la formule de la présence',
     quoi: 'La présence est le chiffre que la carte peint — 0 à 1. Voici '
         + 'd’où il vient.',
-    pre: 'présence = S · (wM·météo + wL·légende)\n'
-       + '         + wC · chance · flaque · max(S, fuite·wC)',
+    pre: 'Arc-en-ciel = soleil × (météo + légende)\n'
+       + '            + chance × ici × max(soleil, fuite)',
     defs: [
-      ['présence', 'ce que la carte colore, de 0 à 1'],
-      ['S',        'le soleil, ouvert de 0° à 42°'],
-      ['wM wL wC', 'les trois curseurs, somme 100 %'],
+      ['Arc-en-ciel', 'la présence, ce que la carte colore, de 0 à 1'],
+      ['soleil',   'ouvert de 0° à 42°'],
       ['météo',    'pluie du voisinage × trouée'],
       ['légende',  'le haut lieu le plus proche'],
       ['chance',   'un bruit lent, seuillé en poches'],
-      ['flaque',   'décroît en s’éloignant du piéton'],
+      ['ici',      'la flaque : décroît en s’éloignant du piéton'],
       ['fuite',    'ce que la porte laisse passer la nuit']
-    ]
-    // Pas de `pourquoi` : la formule se suffit, la feuille finit sur les symboles.
+    ],
+    pourquoi: 'Les boutons MÉTÉO, LÉGENDES et CHANCE règlent combien compte '
+            + 'chaque mot. Vers –, le mot compte moins ; vers +, il compte plus. '
+            + 'CHANCE règle aussi la fuite.'
   },
 
   px: {
@@ -602,7 +603,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, clock: clockWanted, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pix: view.pix, pal: view.pal, coasts: view.coasts, pi: piDone };
+                pix: view.pix, pal: view.pal, coasts: view.coasts, pi: piDone, sens: 1 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -617,6 +618,8 @@ function loadKnobs() {
     piDone = true;
   }
   if (!o) return;
+  // Sensibilité inversée le 1/12 : la valeur gardée d'avant (sans « sens ») disait l'inverse.
+  if (!o.sens) delete o['s-seuil'];
   for (const id of Object.keys(KNOBS))
     if (typeof o[id] === 'number') byId(id).value = bound(o[id], 0, 100);
   if (o.belief && typeof o.belief.m === 'number') Object.assign(view.belief, o.belief);
@@ -1048,19 +1051,23 @@ function walkTo(lon, lat) {
   repaint();
 }
 
-// ARC-EN-CIEL. Le point de plus haute présence de TOUTE la Terre, même
-// faible. Présence nulle partout : on ne bouge pas.
+// ARC-EN-CIEL dessine : un appui ouvre un trait sous le piéton, le suivant
+// le ferme (src/ink.js). Un nouveau trait reprend la teinte du précédent.
+const traitEnd = () => {
+  const t = view.traits[view.traits.length - 1];
+  return !t ? 0 : t.pts.length ? t.pts[t.pts.length - 1].d : t.d0;
+};
+
 function arcEnCiel() {
-  const best = brightest(solar(simDate()), drift(), driftChance(),
-                         beliefWeights(), centreVec());
-  bestV = best.v; bestAt = performance.now();
-  if (best.v > 0) walkTo(best.lon, best.lat);
+  view.drawing = !view.drawing;
+  if (view.drawing) view.traits.push({ d0: traitEnd(), pts: [] });
   evenement('arc');
+  repaint();
 }
 
 // LA LED du tableau (src/pi.js) : ce que la carte montre sous le piéton,
 // rapporté au point le plus fort de la Terre. Papier = éteinte ;
-// après ARC-EN-CIEL = pleine. Même passage que le shader : force, puis seuil.
+// sur le point le plus fort = pleine. Même passage que le shader : force, puis seuil.
 let bestV = 0, bestAt = -Infinity;
 const seen = x => {
   const fv = Math.min(1, Math.pow(Math.max(0, x), 1.15) * 0.98 * view.look.tache);
@@ -1084,36 +1091,59 @@ function teleportation() {
   const here = nearestLegend(lon, lat);
   const pool = LEGEND_POINTS.filter(l => l !== here);
   const l = pool[Math.floor(Math.random() * pool.length)];
+  // Pendant un dessin, le trait se coupe et reprend à l'arrivée.
+  if (view.drawing) view.traits.push({ d0: traitEnd(), pts: [] });
   walkTo(l.lon, l.lat);
   evenement('tele');
 }
 
-// MAISON. Paris. Le nom de la ville n'est pas gravé.
+// MAISON. Là où est le tableau, trouvé par son adresse IP (ipwho.is, gratuit,
+// sans clé) ; sans réseau ou sans réponse, Paris. Le tableau seulement (« ?pi ») :
+// la page publique ne confie pas l'adresse de ses visiteurs. Gardé jusqu'au
+// prochain démarrage ; tant que rien n'est trouvé, chaque appui réessaie.
 const MAISON = { lon: 2.3522, lat: 48.8566 };
+let found = false, asking = false;
 
-function maison() { walkTo(MAISON.lon, MAISON.lat); evenement('maison'); }
+function locate() {
+  if (found || asking || !new URLSearchParams(location.search).has('pi')) return;
+  asking = true;
+  fetch('https://ipwho.is/', { signal: AbortSignal.timeout(8000) })
+    .then(r => r.json())
+    .then(o => {
+      if (o.success && Math.abs(o.latitude) <= 90 && Math.abs(o.longitude) <= 180) {
+        MAISON.lon = o.longitude; MAISON.lat = o.latitude; found = true;
+      }
+    })
+    .catch(() => {})
+    .finally(() => { asking = false; });
+}
 
-// REPÈRE. Pose un repère sous le piéton, ou l'efface s'il y en a un —
-// jugé À L'ÉCRAN, à la taille du signe. Vit un jour, mémorisé à part.
-const REPERE_PX = 12;
+// Le même appui efface traits et icônes, et coupe un dessin en cours.
+function maison() {
+  locate();
+  view.traits = []; view.drawing = false;
+  view.reperes = []; saveReperes();
+  walkTo(MAISON.lon, MAISON.lat);
+  evenement('maison');
+}
+
+// REPÈRE. Pose sous le piéton une icône de la collection, jamais la même que
+// la dernière. Mémorisée à part ; MAISON, ou le piéton qui marche dessus, l'efface.
 const REPERE_KEY = 'estimateur.reperes.1';
 
 function repere() {
-  view.reperes = liveReperes();
-  const Rt = matT(view.R), k = view.look.icon / 15;
-  const hit = view.reperes.findIndex(r => {
-    const f = flatten(Rt, geoVec(r.lon, r.lat));
-    return Math.hypot(sx(f[0]) - view.W / 2 - view.ox, sy(f[1]) - view.H / 2) < REPERE_PX * k;
-  });
-  if (byId('p-poeme').checked) { view.reperes = []; evenement('maison'); } // geste caché : POÈME + REPÈRE efface tout
-  else if (hit >= 0) view.reperes.splice(hit, 1);
-  else {
-    const [lon, lat] = centre();
-    view.reperes.push({ lon, lat, at: Date.now() });
-  }
+  const [lon, lat] = centre(), prev = view.reperes[view.reperes.length - 1];
+  let k;
+  do k = Math.floor(Math.random() * ICONS.length); while (prev && k === prev.k);
+  view.reperes.push({ lon, lat, at: Date.now(), k, arme: false });
+  evenement('poser');
+  saveReperes();
+  repaint();
+}
+
+function saveReperes() {
   try { localStorage.setItem(REPERE_KEY, JSON.stringify(view.reperes)); }
   catch (e) { /* sans mémoire, le repère vit jusqu'au rechargement */ }
-  repaint();
 }
 
 function loadReperes() {
@@ -1121,8 +1151,67 @@ function loadReperes() {
     const a = JSON.parse(localStorage.getItem(REPERE_KEY) || '[]');
     if (Array.isArray(a)) view.reperes = a.filter(r =>
       typeof r.lon === 'number' && typeof r.lat === 'number' && typeof r.at === 'number');
+    for (const r of view.reperes) if (typeof r.k !== 'number') r.k = Math.floor(Math.random() * ICONS.length);
   } catch (e) { /* tant pis */ }
-  view.reperes = liveReperes();
+  for (const r of view.reperes) r.arme = false;   // le piéton est peut-être dessus au démarrage
+}
+
+/** À chaque image : le piéton passe sur une icône (à moins d'une demi-icône,
+ *  À L'ÉCRAN, de son point de pose) et l'efface. Une icône ne s'arme qu'une
+ *  fois que le piéton en est sorti : sinon celle qu'on pose partirait aussitôt. */
+export function pietine() {
+  const Rt = matT(view.R), half = iconPx() / 2, cx = view.W / 2 + view.ox, cy = view.H / 2;
+  for (let i = view.reperes.length - 1; i >= 0; i--) {
+    const r = view.reperes[i], f = flatten(Rt, geoVec(r.lon, r.lat));
+    if (Math.abs(f[2]) > 179.1 || Math.hypot(sx(f[0]) - cx, sy(f[1]) - cy) >= half) { r.arme = true; continue; }
+    if (!r.arme) continue;
+    view.reperes.splice(i, 1);
+    eraseIcon(r);
+    evenement('effacer');
+    saveReperes();
+    repaint();
+  }
+}
+
+// LES RÉGLAGES 1.2. Le Pi fait foi : on lit les siens, puis chaque geste
+// lui est envoyé ; il les garde et les pousse au tableau (src/pi.js).
+// Ailleurs (GitHub Pages, serve.py) /reglages n'existe pas : tiroir caché.
+const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
+                  vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s',
+                  portee: v => '× ' + v, nom: v => v + ' px', frappe: v => v + ' /s', anneaux: v => '+ ' + v + ' /s',
+                  rayon: v => v + ' px', duree: v => v + ' s',
+                  eclats: v => v, eclatV: v => v + ' px/s', eclatVie: v => v + ' s' };
+
+/** Pose des valeurs reçues du Pi ; ignore ce qui n'est pas un réglage connu. */
+export function applyR12(o) {
+  for (const k in r12) {
+    if (typeof o[k] !== 'number' || !isFinite(o[k])) continue;
+    r12[k] = o[k];
+    const input = byId('r12-' + k);
+    input.value = o[k];
+    input.style.setProperty('--p', (o[k] - input.min) / (input.max - input.min) * 100 + '%');
+    byId('o12-' + k).textContent = R12_FMT[k](+input.value);
+  }
+  repaint();
+}
+
+function initR12() {
+  applyR12(r12);
+  fetch('/reglages').then(r => r.ok ? r.json() : Promise.reject()).then(o => {
+    applyR12(o);
+    byId('r12').hidden = false;
+  }).catch(() => {});
+  // Au plus dix envois par seconde pendant qu'on tire un curseur.
+  let todo = null;
+  const flush = () => {
+    fetch('/reglages', { method: 'POST', body: JSON.stringify(todo) }).catch(() => {});
+    todo = null;
+  };
+  for (const k in r12) byId('r12-' + k).addEventListener('input', e => {
+    applyR12({ [k]: +e.target.value });
+    if (!todo) { todo = {}; setTimeout(flush, 100); }
+    todo[k] = +e.target.value;
+  });
 }
 
 export const plaque = {
@@ -1221,6 +1310,8 @@ export function initPanel(invalidate, resize, shaderProfile) {
   if (!q.has('pi')) byId('p-interface').checked = q.has('interface');
   loadReperes();
   buildChips();
+  initR12();
+  locate();
 
   // L'ADMIN par /admin, qui renvoie ici avec « ?admin ». Caché, pas protégé.
   const admin = new URLSearchParams(location.search).has('admin');
@@ -1345,9 +1436,9 @@ export function initPanel(invalidate, resize, shaderProfile) {
     byId('o-son').textContent = byId('s-son').value + ' %';
   };
   byId('s-son').addEventListener('input', volume);
-  byId('s-ecart').addEventListener('input', e => {
+  byId('s-son-ecart').addEventListener('input', e => {
     reglage.ecart = e.target.value / 100;
-    byId('o-ecart').textContent = e.target.value + ' %';
+    byId('o-son-ecart').textContent = e.target.value + ' %';
   });
   byId('s-muet').addEventListener('change', e => {
     reglage.muet = e.target.checked;

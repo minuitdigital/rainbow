@@ -1,0 +1,8 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+if (Plymouth.GetMode() != "shutdown")
+{
+	arc_image = Image("arc.png");
+	arc = Sprite(arc_image);
+	arc.SetPosition((Window.GetWidth() - arc_image.GetWidth()) / 2, (Window.GetHeight() - arc_image.GetHeight()) / 2, -100);
+}

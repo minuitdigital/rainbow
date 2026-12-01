@@ -1,7 +1,7 @@
 // Le Pi parle à la page : le service (pi/service.py) pousse chaque appui et
 // chaque interrupteur par WebSocket ; la Leonardo, en manette, porte les
 // rotatifs et le joystick. Actif seulement avec « ?pi » dans l'adresse.
-import { plaque, ledLevel } from './panel.js';
+import { plaque, ledLevel, applyR12 } from './panel.js';
 import { nudge } from './view.js';
 
 // Axe n de la manette = PINS[n] de arduino/leonardo/leonardo.ino.
@@ -31,18 +31,23 @@ export function initPi(invalidate) {
     clearTimeout(tagTimer);
     tagTimer = setTimeout(() => tag.classList.remove('on'), 1500);
   };
+  // La manette lue par le service dans js0 : Chromium perdait le premier
+  // demi-tour de chaque rotatif (service.py, read_pad). Sinon, l'API Gamepad.
+  let wsPad = null;
   const was = {};        // interrupteurs : l'état à la connexion ne s'affiche pas
   const open = () => {
     const ws = new WebSocket('ws://' + location.host + '/ws');
     ws.onmessage = e => {
       const { k, v } = JSON.parse(e.data);
+      if (k === 'reglages') return applyR12(v);   // l'admin, en direct
+      if (k === 'pad') { wsPad = { axes: v.a, buttons: v.b.map(p => ({ pressed: p })) }; return; }
       if (typeof plaque[k] !== 'function') return;
       plaque[k](v);
       if (v === undefined) show(k, '');
       else if (k in was && was[k] !== v) show(k, v ? 'ON' : 'OFF');
       was[k] = v;
     };
-    ws.onclose = () => setTimeout(open, 2000);
+    ws.onclose = () => { wsPad = null; setTimeout(open, 2000); };
   };
   open();
 
@@ -60,7 +65,7 @@ export function initPi(invalidate) {
   const read = now => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    const pad = [...navigator.getGamepads()].find(x => x);
+    const pad = wsPad || [...navigator.getGamepads()].find(x => x);
     if (pad) {
       KNOBS.forEach((k, i) => {
         const a = pad.axes[i];

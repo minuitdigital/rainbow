@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=noir
+Description=Noir et demi-arc, sans texte (1.2.1)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/noir
+ScriptFile=/usr/share/plymouth/themes/noir/noir.script

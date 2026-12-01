@@ -45,16 +45,23 @@ export const view = {
 
   /**
    * LES REPÈRES : { lon, lat, at }, `at` en ms d'horloge réelle. Aucun poids
-   * dans la présence ; ils durent un jour au plus (REPERE_MS).
+   * dans la présence ; ils restent jusqu'à MAISON.
    */
   reperes: [],
+
+  /**
+   * LES TRAITS d'ARC-EN-CIEL : [{ d0, pts: [{ lon, lat, d }] }], `d` en px
+   * d'écran parcourus au moment du dessin (la teinte). `drawing` : en cours.
+   */
+  traits: [],
+  drawing: false,
 
   /**
    * L'ALLURE : réglages de rendu, pas des données.
    *
    *    sat    saturation de l'irisation, 0 = gris de luminance
    *    tache  gain sur la force de la tache
-   *    grey   0 = irisé, 1 = densité tramée — l'interrupteur « Couleur » éteint
+   *    grey   0 = tache irisée, 1 = tache cachée — l'interrupteur « Couleur » sur –
    *    porte  1 = tracer en pointillé la fenêtre du soleil, 0° et 42°
    *    pas    l'écart entre les points du couloir
    *    trait  l'épaisseur du couloir, 1 = 0,8 pixel
@@ -63,12 +70,12 @@ export const view = {
    *    land   idem pour les terres
    *    fine   gain sur les octaves profondes du grain, au zoom
    *    seuil  sous cette presence, pas de couleur du tout
-   *    franges tours de palette dans l'irisation
+   *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
    *           cercle des teintes
    */
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
-          sea: 1, land: 1, fine: 1, seuil: 0.6, franges: 1.35, dot: 0 },
+          sea: 1, land: 1, fine: 1, seuil: 0.6, franges: 0, dot: 0 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',
@@ -132,6 +139,26 @@ const RIGS = {
 };
 
 export const rig = () => RIGS[view.rig] || RIGS.laptop;
+
+// Les réglages 1.2 (POUR-ORCA §9), valeurs du proto de l'auteur. Le Pi les
+// garde et les pousse (pi/service.py, /reglages) ; l'admin les change.
+export const r12 = {
+  trait: 9,        // ARC-EN-CIEL : épaisseur du trait, px d'écran
+  tour: 360,       // un tour des six couleurs tous les … px dessinés
+  cadence: 1.9,    // grains par seconde et par haut lieu
+  vie: 1.6,        // s, durée de vie moyenne d'un grain
+  taille: 5.5,     // px, côté d'un grain (ICÔNES au réglage d'usine)
+  vitesse: 4,      // px/s au départ
+  portee: 1.6,     // près d'un haut lieu : jusqu'à … × son rayon
+  nom: 28,         // px, le nom d'un haut lieu (frappe)
+  frappe: 22,      // lettres par seconde ; l'effacement va 4 fois plus vite
+  anneaux: 0.7,    // anneaux par seconde : 0,3 + p × ceci
+  rayon: 55,       // px, rayon final d'un anneau
+  duree: 1.4,      // s, vie d'un anneau
+  eclats: 14,      // REPÈRE effacé : nombre de grains
+  eclatV: 70,      // px/s au départ, au plus (au moins les 4/7)
+  eclatVie: 0.6    // s, avant qu'ils s'éteignent
+};
 
 // =============================================================== LA CADENCE
 //  `performance.now()` autour de `paint()` ne mesure PAS le processeur
@@ -202,12 +229,6 @@ export function beliefWeights() {
   if (s <= 0) return { m: 0, l: 0, c: 0 };
   return { m: b.m / s, l: b.l / s, c: b.c / s };
 }
-
-/** Un repère dure un jour au plus, en temps réel. */
-const REPERE_MS = 24 * 3600000;
-
-export const liveReperes = () =>
-  view.reperes.filter(r => Date.now() - r.at < REPERE_MS);
 
 // --------------------------------------------------------------- l'échelle
 

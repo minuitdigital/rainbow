@@ -43,7 +43,7 @@ function estimate(lon, lat, sun, drift, driftC, w, seed, simH, here, slot) {
     lon, lat,
     gate: ing.gate, meteo: ing.meteo, legende: ing.legende, chance: ing.chance,
     acc, open, luck,
-    min: openFor(lon, lat, sun)
+    min: ing.gate > 0 ? openFor(lon, lat, sun) : null   // fuite : porte fermée, pas d'horaire
   };
 }
 

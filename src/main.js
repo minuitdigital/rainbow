@@ -12,8 +12,8 @@ import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadWeather, profileShader } from './map.js';
-import { initInk, rescale, trace } from './ink.js';
-import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel } from './panel.js';
+import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive, typeLive } from './ink.js';
+import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
 import { bind } from './chrome.js';
@@ -63,7 +63,8 @@ function trackMotion(now) {
 // consomme rien : c'est ce qui la rend supportable sur un mur.
 
 const PANEL_MOVE_MS = 125;
-let dirty = true, rafId = 0, last = performance.now(), lastScan = -1e9, lastPanel = -1e9;
+let dirty = true, rafId = 0, last = performance.now(), lastScan = -1e9, lastPanel = -1e9, lastInk = -1e9;
+const GRAIN_MS = 48;
 
 function invalidate() {
   dirty = true;
@@ -105,6 +106,8 @@ function frame(now) {
   // La foulée se mesure APRÈS toutes les rotations : elle lit le
   // déplacement, elle ne le décide pas.
   const walking = stride(dt);
+  if (view.drawing) recordTrait(...centre());          // ARC-EN-CIEL : le trait suit le piéton
+  if (view.reperes.length) pietine();                  // REPÈRE : marcher dessus efface
 
   // En dev, le temps accéléré exige chaque image. En météo, une seconde vaut
   // une seconde : le battement de dix secondes (plus bas) suffit.
@@ -119,12 +122,17 @@ function frame(now) {
 
   // Le piéton seul (il finit son pas après un glissé) ne redessine que
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
-  // Le petit arc (son) ne redessine, lui aussi, que l'encre.
-  const sounding = arcActive();
-  const legsOnly = (walking || sounding) && !dirty && !animating;
-  if (walking || sounding) animating = true;
+  // Le petit arc (son), les grains des hauts lieux et les icônes de REPÈRE
+  // ne redessinent, eux aussi, que l'encre.
+  const sounding = arcActive() || iconsPopping(), grainy = grainsLive() || iconsLive() || halosLive() || typeLive();
+  const legsOnly = (walking || sounding || grainy) && !dirty && !animating;
+  if (walking || sounding || grainy) animating = true;
 
-  if (legsOnly) trace(centre());
+  // Grains et icônes seuls : vingt images par seconde. Ils vont à 4 px/s, un pixel
+  // tous les quarts de seconde ; à 60, l'encre entière coûtait 2,5 cœurs du Pi.
+  if (legsOnly) {
+    if (walking || sounding || now - lastInk >= GRAIN_MS) { trace(centre()); lastInk = now; }
+  }
   else if (dirty || animating) {
     dirty = false;
     glSize(moving ? Math.min(view.gls, view.glsMove) : view.gls);
@@ -174,10 +182,21 @@ window.__rainbow = true;
 
 const fallback = document.getElementById('fallback');
 
+// 1.2.1 : le voile (noir et demi-arc, l'image de Plymouth) se lève quand la
+// carte est peinte. Au pire au bout de 15 s.
+const voile = document.getElementById('demarrage');
+function lever() {
+  if (voile.hidden || voile.classList.contains('leve')) return;
+  voile.classList.add('leve');
+  setTimeout(() => { voile.hidden = true; }, 2100);
+}
+setTimeout(lever, 15000);
+
 if (!initMap(glCv, invalidate, noteLoad)) {
   fallback.innerHTML = 'Cette carte est calculée par le processeur graphique.'
                      + '<br>WebGL 2 n\'est pas disponible dans ce navigateur.';
   fallback.hidden = false;
+  lever();
 } else {
   initInk(inkCv);
   // Le panneau avant la main : les réglages mémorisés doivent être posés
@@ -201,6 +220,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
     if (uploadWeather()) {
       weatherArrived();
       invalidate();
+      requestAnimationFrame(() => requestAnimationFrame(lever));   // après l'image peinte
     }
   }, noteLoad);
 }
