@@ -10,19 +10,10 @@
 </head>
 <body>
 
-<!-- 1.2.1 : le tableau (« ?pi ») démarre dans le noir ; un demi-arc se trace
-     pendant le chargement, puis la carte monte du noir et l'arc s'efface
-     dedans (main.js, `lever`). Avant les modules : rien d'autre ne paraît. -->
-<div id="demarrage" hidden>
-  <svg viewBox="0 0 1024 600" aria-hidden="true">
-    <path pathLength="1" stroke="#e8423b" d="M426 340A86 86 0 0 1 598 340"/>
-    <path pathLength="1" stroke="#f39a2b" d="M433 340A79 79 0 0 1 591 340"/>
-    <path pathLength="1" stroke="#f2d43a" d="M440 340A72 72 0 0 1 584 340"/>
-    <path pathLength="1" stroke="#49b35b" d="M447 340A65 65 0 0 1 577 340"/>
-    <path pathLength="1" stroke="#2f7fd0" d="M454 340A58 58 0 0 1 570 340"/>
-    <path pathLength="1" stroke="#7a4bb0" d="M461 340A51 51 0 0 1 563 340"/>
-  </svg>
-</div>
+<!-- 1.2.1 : le tableau (« ?pi ») démarre sur l'image de Plymouth et du fond
+     de la session (noir et demi-arc, au pixel près), puis la carte monte
+     du noir et l'arc s'efface dedans (main.js, `lever`). -->
+<div id="demarrage" hidden><img src="pi/plymouth/noir/arc.png" alt=""></div>
 <script>
   if (new URLSearchParams(location.search).has('pi')) {
     document.documentElement.classList.add('pi');
@@ -232,7 +223,7 @@
                les plus forts. -->
           <div class="dial">
             <label for="s-seuil">Sensibilité</label>
-            <input id="s-seuil" type="range" min="0" max="100" value="86"><output id="o-seuil">&#8212;</output>
+            <input id="s-seuil" type="range" min="0" max="100" value="14"><output id="o-seuil">&#8212;</output>
           </div>
           <!-- Taille des icônes : hauts lieux, repères, piéton et son point. -->
           <div class="dial">

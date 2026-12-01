@@ -1,2 +1,3 @@
+/usr/bin/swaybg -c 000000 -i /home/minuit/rainbow/pi/plymouth/noir/arc.png -m center &
 /usr/bin/kanshi &
 /home/minuit/rainbow/pi/kiosque.sh &

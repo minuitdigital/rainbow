@@ -182,15 +182,13 @@ window.__rainbow = true;
 
 const fallback = document.getElementById('fallback');
 
-// 1.2.1 : le voile noir du tableau se lève quand la carte est peinte, pas
-// avant que le demi-arc soit tracé (3,2 s). Au pire au bout de 15 s.
+// 1.2.1 : le voile (noir et demi-arc, l'image de Plymouth) se lève quand la
+// carte est peinte. Au pire au bout de 15 s.
 const voile = document.getElementById('demarrage');
 function lever() {
   if (voile.hidden || voile.classList.contains('leve')) return;
-  setTimeout(() => {
-    voile.classList.add('leve');
-    setTimeout(() => { voile.hidden = true; }, 2100);
-  }, Math.max(0, 3300 - performance.now()));
+  voile.classList.add('leve');
+  setTimeout(() => { voile.hidden = true; }, 2100);
 }
 setTimeout(lever, 15000);
 

@@ -675,10 +675,7 @@ html.pi, html.pi * { cursor: none !important; }
 html.pi { background: #000; }
 #demarrage { position: fixed; inset: 0; z-index: 60; background: #000; transition: opacity 2s; }
 #demarrage.leve { opacity: 0; }
-#demarrage svg { width: 100%; height: 100%; }
-#demarrage path { fill: none; stroke-width: 7; stroke-dasharray: 1; stroke-dashoffset: 1;
-                  animation: demi-arc 3.2s cubic-bezier(.45, 0, .55, 1) forwards; }
-@keyframes demi-arc { to { stroke-dashoffset: 0; } }
+#demarrage img { width: 100%; height: 100%; object-fit: contain; }
 /* Formule ouverte : la carte passe en noir et blanc. */
 html.formule canvas { filter: grayscale(1); }
 

@@ -131,10 +131,11 @@ const KNOBS = {
   's-franges':  { fmt: t => Math.round(t * 100) + ' %',
                   apply: t => { view.look.franges = tween(0.30, 3.50, t); repaint(); } },
 
-  // LA SENSIBILITÉ — le seuil : sous cette présence, du papier. La course
+  // LA SENSIBILITÉ — le seuil, à l'envers : sur –, seul le plus fort se colore
+  // (DECISIONS §13). Sous le seuil, du papier. La course
   // s'arrête à SEUIL_MAX et non à 1, où plus rien ne s'allumait.
   's-seuil':    { fmt: t => Math.round(t * 100) + ' %',
-                  apply: t => { view.look.seuil = t * SEUIL_MAX; repaint(); } },
+                  apply: t => { view.look.seuil = (1 - t) * SEUIL_MAX; repaint(); } },
 
   // LA FINESSE : un gain sur ce que le zoom révèle ; sans effet au monde
   // entier. Milieu du rail = usine.
