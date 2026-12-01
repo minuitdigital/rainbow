@@ -1410,9 +1410,9 @@ export function initPanel(invalidate, resize, shaderProfile) {
     byId('o-son').textContent = byId('s-son').value + ' %';
   };
   byId('s-son').addEventListener('input', volume);
-  byId('s-ecart').addEventListener('input', e => {
+  byId('s-son-ecart').addEventListener('input', e => {
     reglage.ecart = e.target.value / 100;
-    byId('o-ecart').textContent = e.target.value + ' %';
+    byId('o-son-ecart').textContent = e.target.value + ' %';
   });
   byId('s-muet').addEventListener('change', e => {
     reglage.muet = e.target.checked;
