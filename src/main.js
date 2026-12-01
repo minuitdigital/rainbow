@@ -17,6 +17,7 @@ import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } fr
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
 import { bind } from './chrome.js';
+import { initPlaquette } from './plaquette.js';
 
 const glCv = document.getElementById('gl');
 const inkCv = document.getElementById('ink');
@@ -24,11 +25,15 @@ const inkCv = document.getElementById('ink');
 // --------------------------------------------------------------- la mesure
 
 function resize() {
-  // Le piéton au milieu de la carte libre : décalé de la moitié du panneau,
-  // sauf si le panneau prend tout l'écran. Avant `measure`, qui en tient compte.
+  // Le piéton au milieu de la carte libre, entre la plaquette (à gauche) et
+  // le panneau (à droite), sauf si l'un prend tout l'écran. Avant `measure`.
+  const W = glCv.clientWidth;
   const rail = document.querySelector('.rail');
-  const rw = rail && !document.body.classList.contains('bare') ? rail.offsetWidth : 0;
-  view.ox = rw && rw < glCv.clientWidth * 0.6 ? -Math.round(rw / 2) : 0;
+  let rw = rail && !document.body.classList.contains('bare') ? rail.offsetWidth : 0;
+  if (rw >= W * 0.6) rw = 0;
+  const pq = document.getElementById('plaquette');
+  const pw = pq && !pq.classList.contains('folded') && W > 700 ? pq.offsetLeft + pq.offsetWidth : 0;
+  view.ox = Math.round((pw - rw) / 2);
   measure(glCv.clientWidth, glCv.clientHeight);
   glSize(view.gls);
   inkCv.width = Math.round(view.W * view.dpr);
@@ -203,6 +208,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   // avant la première image. `resize` sert au changement de machine (dpr).
   initPanel(invalidate, resize, () => profileShader(glCv, solar(simDate()), slotNow()));
   bind(inkCv, invalidate);
+  initPlaquette(resize);   // la fausse plaque, sans « ?pi » seulement
   // « ?interface » : les réglages de la plaque s'ouvrent d'emblée.
   const pli = document.getElementById('pli-reg');
   if (location.search.includes('interface') && pli.getAttribute('aria-expanded') === 'false') pli.click();

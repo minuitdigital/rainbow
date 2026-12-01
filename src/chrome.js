@@ -133,21 +133,52 @@ export function bind(canvas, invalidate) {
   // clavier ; chacune se referme elle-même sur Échap.
   const anySheet = () => document.querySelector('.sheet:not([hidden])');
 
+  // LES FLÈCHES. Un appui : un pas de 90 px ; maintenu, au-delà d'un quart
+  // de seconde, le piéton avance en continu, à la vitesse du joystick.
+  const ARROWS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+  const held = new Set();
+  let walking = 0, walkAt = 0, walkLast = 0;
+  const walk = now => {
+    walking = 0;
+    if (!held.size) return;
+    if (now > walkAt) {
+      const dt = Math.min(0.05, (now - Math.max(walkLast, walkAt)) / 1000);
+      let x = 0, y = 0;
+      for (const k of held) { x += ARROWS[k][0]; y += ARROWS[k][1]; }
+      nudge(x * 700 * dt, y * 700 * dt);
+      invalidate();
+    }
+    walkLast = now;
+    walking = requestAnimationFrame(walk);
+  };
+  window.addEventListener('keyup', e => held.delete(e.key));
+  window.addEventListener('blur', () => held.clear());
+
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !sheet.hidden) { closeHelp(); return; }
     if (anySheet()) return;
 
     // Une touche tapée dans un curseur du panneau appartient au curseur.
+    // La fausse plaque, elle, ne prend jamais les flèches : elles sont au piéton.
     const t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'BUTTON')) return;
+    const arrow = e.key in ARROWS;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'BUTTON')
+          && !(arrow && t.closest('#plaquette'))) return;
 
-    const s = 90;
+    if (arrow) {
+      e.preventDefault();
+      if (e.repeat) return;   // l'appui maintenu avance par `walk`, sans à-coups
+      held.add(e.key);
+      const [x, y] = ARROWS[e.key];
+      nudge(x * 90, y * 90);
+      walkAt = performance.now() + 250;
+      if (!walking) walking = requestAnimationFrame(walk);
+      invalidate();
+      return;
+    }
+
     let hit = true;
     switch (e.key) {
-      case 'ArrowLeft':  nudge( s, 0); break;
-      case 'ArrowRight': nudge(-s, 0); break;
-      case 'ArrowUp':    nudge(0,  s); break;
-      case 'ArrowDown':  nudge(0, -s); break;
       case '+': case '=': view.anchor = null; setZoomTarget(view.zoomTarget * 1.3); break;
       case '-': case '_': view.anchor = null; setZoomTarget(view.zoomTarget / 1.3); break;
       case '0': recentre(); break;

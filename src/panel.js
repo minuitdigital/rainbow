@@ -585,6 +585,9 @@ function closeNote() {
 // Réglages mémorisés. Le stockage peut être refusé : tout est enveloppé.
 // Pour imposer un nouveau défaut d'index.html, incrémenter le numéro.
 const STORE_KEY = 'estimateur.reglages.3';
+// Seuls le tableau (« ?pi ») et /admin (« ?admin ») se souviennent. La page
+// publique repart à chaque visite des défauts du code (DECISIONS §14).
+const KEEP = ['pi', 'admin'].some(k => new URLSearchParams(location.search).has(k));
 
 // PIXEL et PALETTE : les cases de l'admin, et seules valeurs admises.
 const PIX = [1, 3, 4, 6, 8, 12];
@@ -596,6 +599,7 @@ const PAL = [0, 6, 8, 12];
 const COASTS = ['aucune', 'encre', 'shader'];
 
 function saveKnobs() {
+  if (!KEEP) return;
   try {
     const o = { belief: view.belief, couleur: byId('s-couleur').checked,
                 porte: byId('s-porte').checked,
@@ -610,6 +614,7 @@ function saveKnobs() {
 }
 
 function loadKnobs() {
+  if (!KEEP) return;
   let o = null;
   try { o = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { /* tant pis */ }
   piDone = !!(o && o.pi);
@@ -1142,11 +1147,13 @@ function repere() {
 }
 
 function saveReperes() {
+  if (!KEEP) return;
   try { localStorage.setItem(REPERE_KEY, JSON.stringify(view.reperes)); }
   catch (e) { /* sans mémoire, le repère vit jusqu'au rechargement */ }
 }
 
 function loadReperes() {
+  if (!KEEP) return;
   try {
     const a = JSON.parse(localStorage.getItem(REPERE_KEY) || '[]');
     if (Array.isArray(a)) view.reperes = a.filter(r =>
@@ -1317,8 +1324,9 @@ export function initPanel(invalidate, resize, shaderProfile) {
   const admin = new URLSearchParams(location.search).has('admin');
   byId('box-admin').hidden = !admin;
   // LÉGENDES et RÉGLAGES : admin seulement. La plaque passe toujours par `plaque`.
+  // Sur la page publique, la fausse plaque remplace RÉGLAGES (src/plaquette.js).
   byId('box-leg').hidden = !admin;
-  byId('box-reg').hidden = !admin && !q.has('interface');   // la plaque à la souris
+  byId('box-reg').hidden = !admin && !(q.has('pi') && q.has('interface'));
 
   for (const [id, key] of SHARES) {
     const input = byId(id);

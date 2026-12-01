@@ -748,3 +748,59 @@ html.formule canvas { filter: grayscale(1); }
   .plaque .dial { grid-template-columns: 104px 1fr 42px; }
   .sheet-inner { padding: 26px 20px 28px; }
 }
+
+/* ===================================================== LA FAUSSE PLAQUE
+   La page sans « ?pi » (src/plaquette.js) : une plaquette d'inox sablé
+   posée sur la carte. 2 × 9 sur ordinateur, 3 × 6 en bas sur téléphone. */
+.plaquette {
+  position: fixed;
+  z-index: 3;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  width: 330px;
+  font-family: var(--mono);
+  user-select: none; -webkit-user-select: none;
+  border-radius: 4px;
+  background-color: #d6d6d3;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"),
+    linear-gradient(160deg, #e2e2df, #cfcfcc 60%, #d8d8d5);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 6px 18px rgba(0, 0, 0, .14);
+}
+.plaquette .grip { display: flex; justify-content: center; align-items: center;
+  width: 100%; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+.plaquette .grip span { width: 36px; height: 3px; border-radius: 2px; background: #8f908e; }
+.plaquette .cells { display: grid; grid-template-rows: repeat(9, auto); grid-auto-flow: column;
+  grid-auto-columns: 1fr; gap: 0 12px; padding: 0 10px 10px; }
+.plaquette.folded .cells { display: none; }
+.plaquette .cell { display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  min-height: 44px; padding: 0 2px 0 4px; border-bottom: 1px solid rgba(70, 72, 74, .22); }
+.plaquette .lab { display: flex; gap: 4px; font-size: 10px; letter-spacing: .02em;
+  color: #55575a; text-shadow: 0 1px 0 rgba(255, 255, 255, .7); white-space: nowrap; }
+.plaquette .lab i { font-style: normal; }
+.plaquette .ctl { display: block; flex: none; padding: 0; border: 0; background: none;
+  cursor: pointer; touch-action: none; outline: none; }
+.plaquette .ctl svg { display: block; width: 100%; height: 100%; overflow: visible; fill: #1d1d1d; }
+.plaquette .ctl .ring { fill: none; stroke: #1d1d1d; stroke-width: 1.5; }
+.plaquette :focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); border-radius: 50%; }
+.plaquette .grip:focus-visible { border-radius: 4px; }
+.plaquette .k { width: 28px; height: 28px; cursor: grab; }
+.plaquette .k:active { cursor: grabbing; }
+.plaquette .k .rot { stroke: #f4f3ef; stroke-width: 2.4; stroke-linecap: round; transform-origin: 18px 18px; }
+.plaquette .p { width: 24px; height: 24px; }
+.plaquette .p:active svg circle:last-child { fill: #3a3a3a; }
+.plaquette .s { width: 36px; height: 18px; }
+.plaquette .s .lev { transition: transform .12s; }
+.plaquette .s.on .lev { transform: translateX(22px); }
+@media (prefers-reduced-motion: reduce) { .plaquette .s .lev { transition: none; } }
+/* La plaquette remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
+html.plaquette .iface-on { display: none; }
+@media (max-width: 700px) {
+  .plaquette { left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
+    top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; }
+  .plaquette .cells { grid-template-rows: repeat(6, auto); gap: 0 8px; padding: 0 8px 6px; }
+  .plaquette .lab { font-size: 9px; letter-spacing: 0; gap: 2px; }
+  html.plaquette .plein { display: none; }
+  html.plaquette .rail { width: 100%; height: auto; max-height: 100%; }
+}
+/* L'écran de la formule couvre tout, sauf la plaquette : FORMULE s'y éteint. */
+html.formule .plaquette { z-index: 55; }
