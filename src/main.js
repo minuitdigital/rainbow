@@ -12,7 +12,7 @@ import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadWeather, profileShader } from './map.js';
-import { initInk, rescale, trace } from './ink.js';
+import { initInk, rescale, trace, grainsLive } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
@@ -119,8 +119,9 @@ function frame(now) {
 
   // Le piéton seul (il finit son pas après un glissé) ne redessine que
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
-  // Le petit arc (son) ne redessine, lui aussi, que l'encre.
-  const sounding = arcActive();
+  // Le petit arc (son) et les grains des hauts lieux ne redessinent, eux
+  // aussi, que l'encre.
+  const sounding = arcActive() || grainsLive();
   const legsOnly = (walking || sounding) && !dirty && !animating;
   if (walking || sounding) animating = true;
 

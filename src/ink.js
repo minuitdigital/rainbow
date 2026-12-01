@@ -9,7 +9,7 @@
 
 import { DEG, RAD, M, fy, fyp, clamp1, flatten, matT, geoVec, angDist } from './projection.js';
 import { arcLevel } from './son.js';
-import { view, scale, sx, sy, gait, liveReperes, coastWidth } from './view.js';
+import { view, scale, sx, sy, gait, liveReperes, coastWidth, r12 } from './view.js';
 import { zones } from './zones.js';
 import { CITY, tierAt, placeLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
@@ -292,31 +292,50 @@ const LEG_SAY_ZOOM  = 5;
 // l'échelle par `view.look.icon`.
 const GLYPH_PX = 15;
 
-// Quart d'arc-en-ciel, de bas-gauche vers le haut, six bandes du dehors
-// vers le dedans. Couleurs fixes : une teinte qui tourne décalerait toutes
-// les bandes ensemble. Les étiquettes des taches restent en gris.
+// Les six couleurs du petit arc (son). Les grains et le trait prennent
+// celles du proto 1.2, fondues de l'une à l'autre.
 const BANDS = ['#e23b3b', '#f08a24', '#f2c53d', '#47a95f', '#3a7bd5', '#7a4cc4'];
+const ARC6 = [[232, 66, 59], [243, 154, 43], [242, 212, 58], [73, 179, 91], [47, 127, 208], [122, 75, 176]];
 
-/** Le quart d'arc de côté S, centré sur (cx, cy), dans la palette donnée. */
-function rainbowGlyph(g, cx, cy, S, bands) {
-  const k = S / 10, R = S, w = 1.25 * k;
-  const ox = cx + R / 2, oy = cy + R / 2;       // le centre du cercle
-  const A0 = Math.PI, A1 = Math.PI * 1.5;       // de la gauche vers le haut
-  g.lineCap = 'butt';
+/** t de 0 (rouge) à 1 (violet), fondu entre les six. */
+export function arcColour(t) {
+  const x = Math.min(1, Math.max(0, t)) * 5, i = Math.min(4, Math.floor(x)), f = x - i;
+  const a = ARC6[i], b = ARC6[i + 1];
+  return `rgb(${a[0] + (b[0] - a[0]) * f | 0},${a[1] + (b[1] - a[1]) * f | 0},${a[2] + (b[2] - a[2]) * f | 0})`;
+}
 
-  // Liseré blanc autour des bandes, prolongé aux deux bouts pour qu'ils
-  // aient un bord.
-  const mid = R - (bands.length - 1) * w / 2, t = 0.45 * k;
-  const ext = t / mid, band = bands.length * w;
-  g.strokeStyle = '#ffffff';
-  g.lineWidth = band + 2 * t;
-  g.beginPath(); g.arc(ox, oy, mid, A0 - ext, A1 + ext); g.stroke();
+// LES GRAINS (POUR-ORCA §9). Chaque haut lieu visible en émet au hasard :
+// carrés alignés sur les pixels, partis dans tous les sens, freinés, qui
+// apparaissent et s'éteignent en douceur. Décalages en px d'écran.
+const ICON0 = 20;              // view.look.icon à ICÔNES d'usine (58 %) : r12.taille y vaut
+const grains = new Map();      // haut lieu -> [{x, y, vx, vy, b, life, c}]
+let grainAt = 0, grainDt = 0;  // horloge des grains, en s
 
-  g.lineWidth = w * 1.05;                       // pas de jour entre les bandes
-  for (let i = 0; i < bands.length; i++) {
-    g.strokeStyle = bands[i];
-    g.beginPath(); g.arc(ox, oy, R - i * w, A0, A1); g.stroke();
+/** Vrai tant qu'il y a des grains à faire vivre : la boucle doit tourner. */
+export const grainsLive = () => grains.size > 0;
+
+function drawGrains(l, X, Y, now) {
+  const S = r12.taille * view.look.icon / ICON0;
+  let a = grains.get(l);
+  if (!a) grains.set(l, a = []);
+  if (Math.random() < r12.cadence * grainDt) {
+    const t = Math.random() * 6.2832, sp = r12.vitesse * (0.4 + Math.random() * 0.6), r = Math.random() * S * 1.5;
+    a.push({ x: Math.cos(t) * r, y: Math.sin(t) * r, vx: Math.cos(t) * sp, vy: Math.sin(t) * sp,
+             b: now, life: r12.vie * (0.6 + Math.random() * 0.8), c: arcColour(Math.random()) });
   }
+  let n = 0;
+  for (const p of a) {
+    const f = (now - p.b) / p.life;
+    if (f >= 1) continue;
+    a[n++] = p;
+    p.x += p.vx * grainDt; p.y += p.vy * grainDt; p.vx *= 1 - 0.6 * grainDt;
+    const sz = S * (1 - 0.45 * f);
+    ink.globalAlpha = Math.pow(Math.sin(Math.PI * f), 0.7);
+    ink.fillStyle = p.c;
+    ink.fillRect(Math.round(X + p.x - sz / 2), Math.round(Y + p.y - sz / 2), Math.ceil(sz), Math.ceil(sz));
+  }
+  a.length = n;
+  ink.globalAlpha = 1;
 }
 
 /** L'épingle : goutte renversée, rond blanc dans la tête, pointe en (tx, ty). */
@@ -343,6 +362,10 @@ function pinGlyph(g, tx, ty, k) {
 function drawLegends(boxes, Rt) {
   const say = view.zoom >= LEG_SAY_ZOOM;
   const named = view.zoom >= LEG_NAME_ZOOM;
+  const now = performance.now() / 1000;
+  grainDt = Math.min(0.05, now - grainAt);
+  grainAt = now;
+  const before = new Set(grains.keys());
   const gk = view.look.icon / GLYPH_PX;       // l'encombrement suit le glyphe
 
   ink.textAlign = 'left';
@@ -368,7 +391,8 @@ function drawLegends(boxes, Rt) {
     if (overlaps(box, boxes.slice(1))) continue;
     boxes.push(box);
 
-    rainbowGlyph(ink, X, Y, view.look.icon, BANDS);
+    drawGrains(l, X, Y, grainAt);
+    before.delete(l);
 
     if (!named) continue;
     const tx = X + 17 * gk;
@@ -387,6 +411,7 @@ function drawLegends(boxes, Rt) {
     ink.fillStyle = '#565d66';
     ink.fillText(l.dit, tx, Y + 15);
   }
+  for (const l of before) grains.delete(l);       // hors de vue : plus de grains
 }
 
 // ---------------------------------------------------------- les villes
@@ -651,7 +676,7 @@ export function trace(centre) {
 
   // Les coupures de l'admin, une par poste — pour savoir lequel coûte.
   const cut = view.cut;
-  if (cut.ink) return;
+  if (cut.ink) { grains.clear(); return; }
 
   const Rt = matT(view.R);
   if (view.coasts === 'encre') {
