@@ -600,6 +600,58 @@ function drawReperes(Rt) {
   }
 }
 
+// ------------------------------------------------- les traits d'ARC-EN-CIEL
+// Accrochés à la carte (lon / lat) ; la teinte suit la distance dessinée à
+// l'écran, un tour rouge → violet → rouge tous les `r12.tour` px.
+
+/** La teinte à t tours, arrondie au 1/72 : les segments de même couleur partent ensemble. */
+function cycColour(t) {
+  const x = Math.round((t - Math.floor(t)) * 72) / 12, i = Math.floor(x) % 6, f = x - Math.floor(x);
+  const a = ARC6[i], b = ARC6[(i + 1) % 6];
+  return `rgb(${a[0] + (b[0] - a[0]) * f | 0},${a[1] + (b[1] - a[1]) * f | 0},${a[2] + (b[2] - a[2]) * f | 0})`;
+}
+
+/** À chaque image pendant un dessin : un point tous les 2 px parcourus. */
+export function recordTrait(lon, lat) {
+  const t = view.traits[view.traits.length - 1];
+  const last = t.pts[t.pts.length - 1];
+  if (!last) { t.pts.push({ lon, lat, d: t.d0 }); return; }
+  const f = flatten(matT(view.R), geoVec(last.lon, last.lat));
+  const dd = Math.hypot(sx(f[0]) - view.W / 2 - view.ox, sy(f[1]) - view.H / 2);
+  if (dd >= 2) t.pts.push({ lon, lat, d: last.d + dd });
+}
+
+function drawTraits(Rt) {
+  const w = r12.trait, { W, H } = view;
+  ink.lineCap = 'round';
+  ink.lineJoin = 'round';
+  ink.lineWidth = w;
+  for (const t of view.traits) {
+    let prev = null, colour = '';
+    for (const p of t.pts) {
+      const f = flatten(Rt, geoVec(p.lon, p.lat));
+      const q = [sx(f[0]), sy(f[1]), f[2], p.d];
+      if (t.pts.length === 1) {                 // un appui sans pas : un point
+        ink.fillStyle = cycColour(p.d / r12.tour);
+        ink.beginPath(); ink.arc(q[0], q[1], w / 2, 0, 6.2832); ink.fill();
+      }
+      // Pas de ligne à travers le bord de la carte, ni hors de l'écran.
+      const cut = !prev || Math.abs(q[2] - prev[2]) > 180
+        || (Math.max(q[0], prev[0]) < -w || Math.min(q[0], prev[0]) > W + w
+            || Math.max(q[1], prev[1]) < -w || Math.min(q[1], prev[1]) > H + w);
+      const c = cycColour(q[3] / r12.tour);
+      if (cut || c !== colour) {
+        if (colour) ink.stroke();
+        colour = '';
+        if (!cut) { ink.strokeStyle = colour = c; ink.beginPath(); ink.moveTo(prev[0], prev[1]); }
+      }
+      if (!cut) ink.lineTo(q[0], q[1]);
+      prev = q;
+    }
+    if (colour) ink.stroke();
+  }
+}
+
 /** Le piéton, par rapport à la taille commune des icônes. */
 const WALKER_SCALE = 1.25;
 
@@ -686,7 +738,8 @@ export function trace(centre) {
     drawRings(COAST.lakes, radius, centre, Rt, lw * 0.8, 0.5);
   }
 
-  // Le repère SOUS le piéton : tracé d'abord, le piéton se tient dessus.
+  // Les traits, puis le repère SOUS le piéton : le piéton se tient dessus.
+  drawTraits(Rt);
   drawReperes(Rt);
 
   const cx = W / 2 + view.ox, cy = H / 2;

@@ -12,7 +12,7 @@ import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadWeather, profileShader } from './map.js';
-import { initInk, rescale, trace, grainsLive } from './ink.js';
+import { initInk, rescale, trace, grainsLive, recordTrait } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
@@ -106,6 +106,7 @@ function frame(now) {
   // La foulée se mesure APRÈS toutes les rotations : elle lit le
   // déplacement, elle ne le décide pas.
   const walking = stride(dt);
+  if (view.drawing) recordTrait(...centre());          // ARC-EN-CIEL : le trait suit le piéton
 
   // En dev, le temps accéléré exige chaque image. En météo, une seconde vaut
   // une seconde : le battement de dix secondes (plus bas) suffit.

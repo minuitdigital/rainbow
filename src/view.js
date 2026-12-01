@@ -50,6 +50,13 @@ export const view = {
   reperes: [],
 
   /**
+   * LES TRAITS d'ARC-EN-CIEL : [{ d0, pts: [{ lon, lat, d }] }], `d` en px
+   * d'écran parcourus au moment du dessin (la teinte). `drawing` : en cours.
+   */
+  traits: [],
+  drawing: false,
+
+  /**
    * L'ALLURE : réglages de rendu, pas des données.
    *
    *    sat    saturation de l'irisation, 0 = gris de luminance

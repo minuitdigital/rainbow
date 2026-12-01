@@ -1048,19 +1048,23 @@ function walkTo(lon, lat) {
   repaint();
 }
 
-// ARC-EN-CIEL. Le point de plus haute présence de TOUTE la Terre, même
-// faible. Présence nulle partout : on ne bouge pas.
+// ARC-EN-CIEL dessine : un appui ouvre un trait sous le piéton, le suivant
+// le ferme (src/ink.js). Un nouveau trait reprend la teinte du précédent.
+const traitEnd = () => {
+  const t = view.traits[view.traits.length - 1];
+  return !t ? 0 : t.pts.length ? t.pts[t.pts.length - 1].d : t.d0;
+};
+
 function arcEnCiel() {
-  const best = brightest(solar(simDate()), drift(), driftChance(),
-                         beliefWeights(), centreVec());
-  bestV = best.v; bestAt = performance.now();
-  if (best.v > 0) walkTo(best.lon, best.lat);
+  view.drawing = !view.drawing;
+  if (view.drawing) view.traits.push({ d0: traitEnd(), pts: [] });
   evenement('arc');
+  repaint();
 }
 
 // LA LED du tableau (src/pi.js) : ce que la carte montre sous le piéton,
 // rapporté au point le plus fort de la Terre. Papier = éteinte ;
-// après ARC-EN-CIEL = pleine. Même passage que le shader : force, puis seuil.
+// sur le point le plus fort = pleine. Même passage que le shader : force, puis seuil.
 let bestV = 0, bestAt = -Infinity;
 const seen = x => {
   const fv = Math.min(1, Math.pow(Math.max(0, x), 1.15) * 0.98 * view.look.tache);
@@ -1084,6 +1088,8 @@ function teleportation() {
   const here = nearestLegend(lon, lat);
   const pool = LEGEND_POINTS.filter(l => l !== here);
   const l = pool[Math.floor(Math.random() * pool.length)];
+  // Pendant un dessin, le trait se coupe et reprend à l'arrivée.
+  if (view.drawing) view.traits.push({ d0: traitEnd(), pts: [] });
   walkTo(l.lon, l.lat);
   evenement('tele');
 }
