@@ -4,6 +4,11 @@
    Les variables « pilotée » sont réécrites par RÉGLAGES et mémorisées.
    ========================================================================= */
 
+/* Fragment Mono servie par le dépôt (fonts/, licence OFL à côté) : le tableau
+   la garde sans réseau, et la première image n'attend plus Google. */
+@font-face { font-family: "Fragment Mono"; src: url("fonts/FragmentMono-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Fragment Mono"; font-style: italic; src: url("fonts/FragmentMono-Italic.ttf") format("truetype"); font-display: swap; }
+
 :root {
   --paper:     #ffffff;
 
