@@ -9,7 +9,7 @@
 
 import { DEG, RAD, M, fy, fyp, clamp1, flatten, matT, geoVec, angDist } from './projection.js';
 import { arcLevel } from './son.js';
-import { view, scale, sx, sy, gait, coastWidth, r12 } from './view.js';
+import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
 import { zones } from './zones.js';
 import { CITY, tierAt, placeLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
@@ -21,6 +21,8 @@ let ink = null;
 
 export function initInk(canvas) {
   ink = canvas.getContext('2d');
+  // Le canevas ne charge pas une police de lui-même : Inter (texte près d'un haut lieu).
+  document.fonts?.load('16px Inter').catch(() => {});
   return ink;
 }
 
@@ -338,6 +340,84 @@ function drawGrains(l, X, Y, now) {
   ink.globalAlpha = 1;
 }
 
+// PRÈS D'UN HAUT LIEU (POUR-ORCA §9). Le plus proche du piéton, à moins de
+// `r12.portee` fois son rayon, dit son nom, sa phrase et sa source, d'autant
+// plus gras qu'on approche ; il émet des anneaux à six bandes.
+const halos = [];              // { l, b } : le lieu, la naissance en s
+let haloWait = 0;
+
+/** Vrai tant qu'un anneau grandit : la boucle doit tourner. */
+export const halosLive = () => halos.length > 0;
+
+/** Le haut lieu le plus proche du piéton et sa proximité, de 1 au centre à 0.
+ *  Des cordes et non des angles, comme `legendAtVec` (sky.js). */
+function nearest() {
+  const g = centreVec();
+  let best = null, bp = 0;
+  for (const l of LEGEND_POINTS) {
+    const p = 1 - Math.hypot(g[0] - l.v[0], g[1] - l.v[1], g[2] - l.v[2]) / (r12.portee * Math.sqrt(l.q));
+    if (p > bp) { bp = p; best = l; }
+  }
+  return [best, bp];
+}
+
+function drawHalos(Rt, now) {
+  const bw = Math.max(1, r12.rayon / 40);
+  let n = 0;
+  ink.lineWidth = bw;
+  for (const h of halos) {
+    const f = (now - h.b) / r12.duree;
+    if (f >= 1) continue;
+    halos[n++] = h;
+    const q = flatten(Rt, h.l.v);
+    if (Math.abs(q[2]) > 179.1) continue;
+    const X = sx(q[0]), Y = sy(q[1]), rad = 4 + f * r12.rayon;
+    ink.globalAlpha = (1 - f) * (1 - f);
+    for (let k = 0; k < 6; k++) {               // rouge dehors
+      ink.strokeStyle = BOW[k];
+      ink.beginPath(); ink.arc(X, Y, Math.max(0.5, rad - k * bw), 0, 6.2832); ink.stroke();
+    }
+  }
+  halos.length = n;
+  ink.globalAlpha = 1;
+}
+
+function wrapText(t, max) {
+  const out = [];
+  let line = '';
+  for (const w of t.split(' ')) {
+    const tt = line ? line + ' ' + w : w;
+    if (ink.measureText(tt).width > max && line) { out.push(line); line = w; } else line = tt;
+  }
+  out.push(line);
+  return out;
+}
+
+function drawNear(l, p, Rt, boxes) {
+  const q = flatten(Rt, l.v);
+  if (Math.abs(q[2]) > 179.1) return;
+  const e = Math.pow(p, 0.8);
+  const w = Math.round((300 + e * (r12.graisse - 300)) / 100) * 100, sz = 13 + e * 7;
+  const x = Math.min(view.W - 330, sx(q[0]) + 18), y = Math.max(30, sy(q[1]) - 40);
+  const say = (t, X, Y) => { ink.strokeText(t, X, Y); ink.fillText(t, X, Y); };
+  ink.globalAlpha = 0.35 + 0.65 * e;
+  ink.textAlign = 'left'; ink.textBaseline = 'alphabetic';
+  ink.lineWidth = 4; ink.lineJoin = 'round';
+  ink.strokeStyle = 'rgba(244,243,239,0.9)';    // liseré papier : lisible sur les terres
+  ink.fillStyle = K;
+  ink.font = `${w} ${sz}px Inter, system-ui, sans-serif`;
+  say(l.nom, x, y);
+  ink.font = `${w} ${sz * 0.8}px Inter, system-ui, sans-serif`;
+  const lines = wrapText(l.dit, 300);
+  lines.forEach((t, i) => say(t, x, y + sz * 1.15 + i * sz * 1.05));
+  ink.font = '400 11px Inter, system-ui, sans-serif';
+  ink.fillStyle = '#6b6a66';
+  const ys = y + sz * 1.15 + lines.length * sz * 1.05 + 4;
+  say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
+  boxes.push([x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
+  ink.globalAlpha = 1;
+}
+
 function drawLegends(boxes, Rt) {
   const say = view.zoom >= LEG_SAY_ZOOM;
   const named = view.zoom >= LEG_NAME_ZOOM;
@@ -346,6 +426,12 @@ function drawLegends(boxes, Rt) {
   grainAt = now;
   const before = new Set(grains.keys());
   const gk = view.look.icon / GLYPH_PX;       // l'encombrement suit le glyphe
+  const [near, p] = nearest();
+  if (p > 0) {
+    haloWait += grainDt;
+    if (haloWait >= 1 / (0.3 + p * r12.anneaux)) { haloWait = 0; halos.push({ l: near, b: now }); }
+  } else haloWait = 0;
+  drawHalos(Rt, now);
 
   ink.textAlign = 'left';
   ink.textBaseline = 'alphabetic';
@@ -373,7 +459,7 @@ function drawLegends(boxes, Rt) {
     drawGrains(l, X, Y, grainAt);
     before.delete(l);
 
-    if (!named) continue;
+    if (!named || (p > 0 && l === near)) continue;   // celui-là parle plus gros, plus bas
     const tx = X + 17 * gk;
     ink.strokeStyle = 'rgba(255,255,255,0.95)';
 
@@ -391,6 +477,7 @@ function drawLegends(boxes, Rt) {
     ink.fillText(l.dit, tx, Y + 15);
   }
   for (const l of before) grains.delete(l);       // hors de vue : plus de grains
+  if (p > 0) drawNear(near, p, Rt, boxes);
 }
 
 // ---------------------------------------------------------- les villes

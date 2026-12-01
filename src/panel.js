@@ -1154,7 +1154,9 @@ function loadReperes() {
 // lui est envoyé ; il les garde et les pousse au tableau (src/pi.js).
 // Ailleurs (GitHub Pages, serve.py) /reglages n'existe pas : tiroir caché.
 const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
-                  vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s' };
+                  vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s',
+                  portee: v => '× ' + v, graisse: v => v, anneaux: v => '+ ' + v + ' /s',
+                  rayon: v => v + ' px', duree: v => v + ' s' };
 
 /** Pose des valeurs reçues du Pi ; ignore ce qui n'est pas un réglage connu. */
 export function applyR12(o) {
