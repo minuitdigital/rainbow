@@ -6,17 +6,18 @@
 //  `history.past` et le pose à l'écran.
 // =========================================================================
 
-import { view, beliefWeights, faceNorth, centre, centreVec,
+import { view, beliefWeights, faceNorth, centre, centreVec, sx, sy,
          simDate, drift, driftChance,
          beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
 import { GAIN, SUN_MAX, SPILL_DEG, openFor, nearestLegend,
          LEGEND_POINTS, solar } from './sky.js';
+import { flatten, matT, geoVec } from './projection.js';
 import { past, recall, posOf, AGE_MAX } from './history.js';
 import { brightest } from './zones.js';
 import { evenement, reglage } from './son.js';
 import { weatherReach, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
-import { measureRail, ICONS } from './ink.js';
+import { measureRail, ICONS, iconPx, eraseIcon } from './ink.js';
 
 const byId = id => document.getElementById(id);
 const root = document.documentElement;
@@ -1124,14 +1125,15 @@ function maison() {
 }
 
 // REPÈRE. Pose sous le piéton une icône de la collection, jamais la même que
-// la dernière. Elle reste jusqu'à MAISON, mémorisée à part.
+// la dernière. Mémorisée à part ; MAISON, ou le piéton qui marche dessus, l'efface.
 const REPERE_KEY = 'estimateur.reperes.1';
 
 function repere() {
   const [lon, lat] = centre(), prev = view.reperes[view.reperes.length - 1];
   let k;
   do k = Math.floor(Math.random() * ICONS.length); while (prev && k === prev.k);
-  view.reperes.push({ lon, lat, at: Date.now(), k });
+  view.reperes.push({ lon, lat, at: Date.now(), k, arme: false });
+  evenement('poser');
   saveReperes();
   repaint();
 }
@@ -1148,6 +1150,24 @@ function loadReperes() {
       typeof r.lon === 'number' && typeof r.lat === 'number' && typeof r.at === 'number');
     for (const r of view.reperes) if (typeof r.k !== 'number') r.k = Math.floor(Math.random() * ICONS.length);
   } catch (e) { /* tant pis */ }
+  for (const r of view.reperes) r.arme = false;   // le piéton est peut-être dessus au démarrage
+}
+
+/** À chaque image : le piéton passe sur une icône (à moins d'une demi-icône,
+ *  À L'ÉCRAN, de son point de pose) et l'efface. Une icône ne s'arme qu'une
+ *  fois que le piéton en est sorti : sinon celle qu'on pose partirait aussitôt. */
+export function pietine() {
+  const Rt = matT(view.R), half = iconPx() / 2, cx = view.W / 2 + view.ox, cy = view.H / 2;
+  for (let i = view.reperes.length - 1; i >= 0; i--) {
+    const r = view.reperes[i], f = flatten(Rt, geoVec(r.lon, r.lat));
+    if (Math.abs(f[2]) > 179.1 || Math.hypot(sx(f[0]) - cx, sy(f[1]) - cy) >= half) { r.arme = true; continue; }
+    if (!r.arme) continue;
+    view.reperes.splice(i, 1);
+    eraseIcon(r);
+    evenement('effacer');
+    saveReperes();
+    repaint();
+  }
 }
 
 // LES RÉGLAGES 1.2. Le Pi fait foi : on lit les siens, puis chaque geste
@@ -1156,7 +1176,8 @@ function loadReperes() {
 const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
                   vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s',
                   portee: v => '× ' + v, graisse: v => v, anneaux: v => '+ ' + v + ' /s',
-                  rayon: v => v + ' px', duree: v => v + ' s' };
+                  rayon: v => v + ' px', duree: v => v + ' s',
+                  eclats: v => v, eclatV: v => v + ' px/s', eclatVie: v => v + ' s' };
 
 /** Pose des valeurs reçues du Pi ; ignore ce qui n'est pas un réglage connu. */
 export function applyR12(o) {

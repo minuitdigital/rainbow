@@ -153,7 +153,10 @@ export const r12 = {
   graisse: 800,    // graisse du texte au plus près (300 au bord)
   anneaux: 0.7,    // anneaux par seconde : 0,3 + p × ceci
   rayon: 55,       // px, rayon final d'un anneau
-  duree: 1.4       // s, vie d'un anneau
+  duree: 1.4,      // s, vie d'un anneau
+  eclats: 14,      // REPÈRE effacé : nombre de grains
+  eclatV: 70,      // px/s au départ, au plus (au moins les 4/7)
+  eclatVie: 0.6    // s, avant qu'ils s'éteignent
 };
 
 // =============================================================== LA CADENCE

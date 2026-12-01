@@ -301,6 +301,17 @@ const SIGNAL = t => {
   allumer([5, 5, 5, 5, 5, 5], t + 0.1, 0.18);
 };
 
+// REPÈRE (§8) : poser ouvre les six notes ensemble, brièvement ; effacer joue
+// le même son à l'envers, les notes se referment.
+const POSER = t => {
+  F(2).forEach((f, i) => voix({ f, t, dur: 1.0, g: 0.04, att: 0.02, pan: panDe(i) }));
+  allumer([0, 1, 2, 3, 4, 5], t, 0);
+};
+const EFFACER = t => {
+  F(2).forEach((f, i) => voix({ f, t, dur: 1.0, g: 0.04, forme: 'monte', pan: panDe(i) }));
+  allumer([0, 1, 2, 3, 4, 5], t + 0.85, 0);
+};
+
 // Les dix sons tirés au sort, dans l'ordre de la maquette (ENERGIE).
 const ENERGIE = [THEREMINE, ONDES, ANNEAU, BANDE_ENVERS, ECHO, SINUS, BATTEMENTS, BIPS, FILTRE, SIGNAL];
 
@@ -321,6 +332,8 @@ const SEUILS = {
   tele:     { niveau: 0.9,  garde: 0 },
   arc:      { niveau: 0.9,  garde: 0 },
   maison:   { niveau: 0.8,  garde: 0, fixe: BANDE_ENVERS },
+  poser:    { niveau: 0.8,  garde: 0, fixe: POSER },
+  effacer:  { niveau: 0.8,  garde: 0, fixe: EFFACER },
 };
 let precedent = -1;
 const dernier = {};

@@ -771,8 +771,57 @@ export const iconsLive = () => iconsShown;
 /** Une icône en train d'apparaître : à pleine cadence, pas à vingt images. */
 export const iconsPopping = () => iconsPop;
 
+// L'effacement (POUR-ORCA §9) : l'icône rétrécit en 0,15 s ; ses grains partent
+// du centre dans tous les sens, freinés, éteints en `r12.eclatVie` s.
+const gone = [];               // { r, b, parts: [{ x, y, vx, vy, c }] }, b en s
+let goneAt = 0;
+
+/** Le côté d'une icône à l'écran, en px. */
+export const iconPx = () => ICON_PX * view.look.icon / ICON0;
+
+/** Une icône que le piéton vient d'effacer (src/panel.js, `pietine`). */
+export function eraseIcon(r) {
+  const parts = [];
+  for (let i = 0; i < r12.eclats; i++) {
+    const t = Math.random() * 6.2832, v = r12.eclatV * (4 + 3 * Math.random()) / 7;   // 40 à 70 px/s d'usine
+    parts.push({ x: 0, y: 0, vx: Math.cos(t) * v, vy: Math.sin(t) * v, c: arcColour(Math.random()) });
+  }
+  gone.push({ r, b: performance.now() / 1000, parts });
+}
+
+function drawGone(Rt, S, now) {
+  const dt = Math.min(0.05, now - goneAt), G = r12.taille * view.look.icon / ICON0, drag = Math.exp(-4 * dt);
+  goneAt = now;
+  let n = 0;
+  for (const e of gone) {
+    const f = now - e.b;
+    if (f >= Math.max(0.15, r12.eclatVie)) continue;
+    gone[n++] = e;
+    iconsPop = true;
+    const q = flatten(Rt, geoVec(e.r.lon, e.r.lat));
+    if (Math.abs(q[2]) > 179.1) continue;
+    const X = sx(q[0]), Y = sy(q[1]) - S * .55;
+    if (f < 0.15) {
+      const k = 1 - f / 0.15;
+      ink.save(); ink.translate(X, Y); ink.scale(k, k);
+      ICONS[e.r.k % ICONS.length](0, 0, S, now);
+      ink.restore();
+    }
+    const u = f / r12.eclatVie;
+    if (u >= 1) continue;
+    ink.globalAlpha = 1 - u;
+    for (const p of e.parts) {
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= drag; p.vy *= drag;
+      ink.fillStyle = p.c;
+      ink.fillRect(Math.round(X + p.x - G / 2), Math.round(Y + p.y - G / 2), Math.ceil(G), Math.ceil(G));
+    }
+    ink.globalAlpha = 1;
+  }
+  gone.length = n;
+}
+
 function drawReperes(Rt) {
-  const S = ICON_PX * view.look.icon / ICON0, now = performance.now() / 1000;
+  const S = iconPx(), now = performance.now() / 1000;
   iconsShown = iconsPop = false;
   g = ink;
   ink.textAlign = 'left';
@@ -793,6 +842,7 @@ function drawReperes(Rt) {
     ICONS[r.k % ICONS.length](0, 0, S, now);
     ink.restore();
   }
+  drawGone(Rt, S, now);
 }
 
 // ------------------------------------------------- les traits d'ARC-EN-CIEL

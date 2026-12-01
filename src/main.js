@@ -13,7 +13,7 @@ import { solar } from './sky.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadWeather, profileShader } from './map.js';
 import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive } from './ink.js';
-import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel } from './panel.js';
+import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon, arcActive } from './son.js';
 import { bind } from './chrome.js';
@@ -107,6 +107,7 @@ function frame(now) {
   // déplacement, elle ne le décide pas.
   const walking = stride(dt);
   if (view.drawing) recordTrait(...centre());          // ARC-EN-CIEL : le trait suit le piéton
+  if (view.reperes.length) pietine();                  // REPÈRE : marcher dessus efface
 
   // En dev, le temps accéléré exige chaque image. En météo, une seconde vaut
   // une seconde : le battement de dix secondes (plus bas) suffit.
