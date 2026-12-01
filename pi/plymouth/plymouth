@@ -1,0 +1,7 @@
+#!/bin/sh
+# Placé devant /usr/bin dans le PATH de lightdm (lightdm.service.d/kiosque.conf).
+# Lightdm quitte Plymouth dès l'ouverture de la session, et l'écran reste
+# 5 s sans image le temps que labwc démarre. On ignore ce « quit » :
+# pi/labwc/autostart quitte Plymouth une fois l'arc de swaybg à l'écran.
+[ "$1" = quit ] && exit 0
+exec /usr/bin/plymouth "$@"

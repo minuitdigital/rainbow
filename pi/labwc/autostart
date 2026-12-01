@@ -1,3 +1,4 @@
 /usr/bin/swaybg -c 000000 -i /home/minuit/rainbow/pi/plymouth/noir/arc.png -m center &
+(sleep 1; sudo -n /usr/bin/plymouth quit --retain-splash) &
 /usr/bin/kanshi &
 /home/minuit/rainbow/pi/kiosque.sh &
