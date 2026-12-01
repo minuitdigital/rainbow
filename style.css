@@ -692,7 +692,6 @@ html.formule canvas { filter: grayscale(1); }
 .fbox { width: 66%; max-width: 760px; }
 .fx { text-align: center; padding: 30px 8px 24px; font-size: 26px; letter-spacing: 0;
       white-space: nowrap; -webkit-text-stroke: .5px currentColor; }
-.fx sub { font-size: .5em; vertical-align: -.3em; color: var(--ink-soft); -webkit-text-stroke: 0; }
 .fx .t { padding: 0 4px; }
 .fx .op { color: var(--ink-soft); }
 .flegende { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; padding: 12px 12px 14px;

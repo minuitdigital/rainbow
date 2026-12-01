@@ -61,7 +61,7 @@ export const view = {
    *
    *    sat    saturation de l'irisation, 0 = gris de luminance
    *    tache  gain sur la force de la tache
-   *    grey   0 = irisé, 1 = densité tramée — l'interrupteur « Couleur » éteint
+   *    grey   0 = tache irisée, 1 = tache cachée — l'interrupteur « Couleur » sur –
    *    porte  1 = tracer en pointillé la fenêtre du soleil, 0° et 42°
    *    pas    l'écart entre les points du couloir
    *    trait  l'épaisseur du couloir, 1 = 0,8 pixel

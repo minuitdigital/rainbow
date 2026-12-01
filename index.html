@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Carte mondiale en projection Equal Earth signalant les zones ou un arc-en-ciel est sur le point d'apparaitre.">
+<meta name="description" content="Carte mondiale en projection Equal Earth signalant les taches ou un arc-en-ciel est sur le point d'apparaitre.">
 <title>Estimateur d'arcs-en-ciel</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -239,7 +239,7 @@
             <label for="s-porte">Couloir</label>
             <input id="s-porte" type="checkbox"><output id="o-porte">OFF</output>
           </div>
-          <!-- ON : l'irisation. OFF : le dégradé, en points et en paliers. -->
+          <!-- ON : la tache irisée. OFF : plus de tache, et le son se tait. -->
           <div class="dial">
             <label for="s-couleur">Couleur</label>
             <input id="s-couleur" type="checkbox" checked><output id="o-couleur">ON</output>
@@ -597,7 +597,7 @@
 <div class="fecran" id="formule-ecran" hidden>
   <div class="box fbox">
     <div class="head"><span>formule</span><em>présence, de 0 à 1</em></div>
-    <div class="fx">P <span class="op">=</span> <span class="t rouge">S</span><span class="op">·(</span>w<sub>M</sub><span class="t orange">M</span> <span class="op">+</span> w<sub>L</sub><span class="t jaune">L</span><span class="op">)</span> <span class="op">+</span> w<sub>C</sub><span class="t vert">C</span><span class="t bleu">F</span><span class="op">·max(</span><span class="t rouge">S</span><span class="op">,</span> w<sub>C</sub><span class="t violet">&phi;</span><span class="op">)</span></div>
+    <div class="fx">P <span class="op">=</span> <span class="t rouge">S</span><span class="op">·(</span><span class="t orange">B</span> <span class="t orange">M</span> <span class="op">+</span> <span class="t jaune">B</span> <span class="t jaune">L</span><span class="op">)</span> <span class="op">+</span> <span class="t vert">B</span> <span class="t vert">C</span> <span class="t bleu">F</span><span class="op">·max(</span><span class="t rouge">S</span><span class="op">,</span> <span class="t vert">B</span> <span class="t violet">&phi;</span><span class="op">)</span></div>
     <div class="flegende">
       <div><b>P</b>présence d'un arc-en-ciel</div>
       <div><b class="rouge">S</b>soleil, de 0° à 42°</div>
@@ -606,7 +606,7 @@
       <div><b class="vert">C</b>chance</div>
       <div><b class="bleu">F</b>autour de nous</div>
       <div><b class="violet">&phi;</b>chance sans soleil</div>
-      <div><b>w</b>variable algorithme</div>
+      <div><b>B</b>bouton de l'algorithme</div>
     </div>
   </div>
 </div>
@@ -714,9 +714,8 @@
       revient jamais deux fois. Le bouton <b>IRISATION</b> fait tourner ses
       couleurs. Ce qui dit la force, c'est l'<b>intensité</b> de la tache, pas
       sa teinte.</p>
-    <p>L'interrupteur <b>COULEUR</b> change d'encodage. Sur +, l'irisation.
-      Sur –, le dégradé : la force passe par la densité, en paliers et en
-      points. Et le son se tait.</p>
+    <p>L'interrupteur <b>COULEUR</b> montre ou cache la tache. Sur –, elle
+      disparaît : on voit la carte dessous, et le son se tait.</p>
 
     <h2>Les étiquettes</h2>
     <p>Une tache porte de une à cinq étiquettes. Ce ne sont pas cinq mesures

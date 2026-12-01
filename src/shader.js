@@ -27,7 +27,7 @@ uniform float uDecl, uSublon, uDrift, uDriftC, uDetail;
 uniform float uFine;                   // la finesse : 0 au monde, plein de près
 uniform float uSeuil;                  // sous cette presence, du papier
 uniform float uFranges;                // IRISATION : phase de la palette, en tours
-uniform float uSat, uTache, uGrey;     // l'allure : teinte, force, encodage
+uniform float uSat, uTache, uGrey;     // l'allure : teinte, force ; uGrey = tache cachee
 uniform float uPorte;                  // 1 = tracer le couloir du soleil
 uniform vec2  uCouloir;                // x = ecart des points, y = epaisseur
 uniform float uSea, uLand;             // profondeur d'encre des aplats
@@ -290,10 +290,8 @@ void main(){
     }
 
     if(uGrey > 0.5){
-      // EN GRIS, le meme degrade que la couleur, sans teinte : une encre
-      // grise dont la densite suit la force. Ni paliers ni trame.
-      hue = vec3(0.30);
-      field = fv;
+      // COULEUR sur - : la tache disparait, on voit la carte dessous.
+      field = 0.0;
     } else {
       field = fv;
 

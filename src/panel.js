@@ -187,8 +187,7 @@ const KNOBS = {
  */
 const SEUIL_MAX = 0.7;
 
-// COULEUR. ON, l'irisation ; OFF, le dégradé : la force passe par la
-// densité, en paliers et en points — et le son se tait.
+// COULEUR. ON, la tache irisée ; OFF, plus de tache (la carte dessous) et le son se tait.
 function showCouleur() {
   const on = byId('s-couleur').checked;
   view.look.grey = on ? 0 : 1;
@@ -488,12 +487,13 @@ const NOTES = {
     nom: 'la formule de la présence',
     quoi: 'La présence est le chiffre que la carte peint — 0 à 1. Voici '
         + 'd’où il vient.',
-    pre: 'présence = S · (wM·météo + wL·légende)\n'
-       + '         + wC · chance · flaque · max(S, fuite·wC)',
+    pre: 'présence = S · (B·météo + B·légende)\n'
+       + '         + B · chance · flaque · max(S, B·fuite)',
     defs: [
       ['présence', 'ce que la carte colore, de 0 à 1'],
       ['S',        'le soleil, ouvert de 0° à 42°'],
-      ['wM wL wC', 'les trois curseurs, somme 100 %'],
+      ['B',        'le bouton de la croyance de chaque terme, ramené à 100 % ; '
+                 + 'devant la fuite, c’est CHANCE'],
       ['météo',    'pluie du voisinage × trouée'],
       ['légende',  'le haut lieu le plus proche'],
       ['chance',   'un bruit lent, seuillé en poches'],
