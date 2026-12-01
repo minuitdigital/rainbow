@@ -356,27 +356,22 @@ function drawLegends(boxes, Rt) {
 
     ink.font = `10px ${FACE}`;
     const wn = named ? ink.measureText(l.nom).width : 0;
-    ink.font = `italic 9px ${FACE}`;
+    ink.font = `italic 10px ${FACE}`;
     const wd = say ? ink.measureText(l.dit).width : 0;
 
-    // Sous le réticule, le glyphe passe outre l'encombrement (on ne cache
-    // pas ce qu'on vise) et se décale à droite du piéton ; le nom, non.
-    const aimed = Math.hypot(X - view.W / 2 - view.ox, Y - view.H / 2) < 26;
-
-    const ox = aimed ? 16 * gk : 0;
-
+    // Le piéton passe SUR le haut lieu, comme sur un calque : ni décalage ni
+    // recul. La boîte du réticule (boxes[0]) est donc ignorée ici.
     const tw = Math.max(wn, wd);
-    const box = [X + ox - 13 * gk, Y - 12 * gk,
-                 X + ox + 13 * gk + (tw ? tw + 6 : 0),
+    const box = [X - 13 * gk, Y - 12 * gk,
+                 X + 13 * gk + (tw ? tw + 6 : 0),
                  Y + 12 * gk + (say ? 10 : 0)];
-    if (!aimed && overlaps(box, boxes)) continue;
-    if (!aimed) boxes.push(box);
+    if (overlaps(box, boxes.slice(1))) continue;
+    boxes.push(box);
 
-    rainbowGlyph(ink, X + ox, Y, view.look.icon, BANDS);
+    rainbowGlyph(ink, X, Y, view.look.icon, BANDS);
 
-    if (!named || (aimed && overlaps(box, boxes))) continue;
-    if (aimed) boxes.push(box);
-    const tx = X + ox + 17 * gk;
+    if (!named) continue;
+    const tx = X + 17 * gk;
     ink.strokeStyle = 'rgba(255,255,255,0.95)';
 
     ink.font = `10px ${FACE}`;
@@ -386,10 +381,10 @@ function drawLegends(boxes, Rt) {
     ink.fillText(l.nom, tx, Y + 3);
 
     if (!say) continue;
-    ink.font = `italic 9px ${FACE}`;
+    ink.font = `italic 10px ${FACE}`;
     ink.lineWidth = 4;
     ink.strokeText(l.dit, tx, Y + 15);
-    ink.fillStyle = '#878e98';
+    ink.fillStyle = '#565d66';
     ink.fillText(l.dit, tx, Y + 15);
   }
 }
@@ -670,7 +665,6 @@ export function trace(centre) {
   drawReperes(Rt);
 
   const cx = W / 2 + view.ox, cy = H / 2;
-  drawReticle(cx, cy);
 
   // Emprise du réticule : un carré centré, la flèche pouvant tourner tout autour.
   const rk = view.look.icon / GLYPH_PX;
@@ -680,5 +674,6 @@ export function trace(centre) {
   if (railBox) boxes.push(railBox);               // le panneau
   if (!cut.callouts) drawCallouts(boxes, Rt);
   drawLegends(boxes, Rt);
+  drawReticle(cx, cy);                            // le piéton passe au-dessus des hauts lieux
   if (!cut.places) drawPlaces(boxes, Rt);
 }

@@ -69,14 +69,26 @@ export const LEGENDS = [
     dit: 'L’arc boit l’eau des rivières et la rend en pluie.',
     src: null },
 
-  { nom: 'Highlands',   lon:  -4.5, lat:  57.0, r: 3.0, f: 0.60,
-    dit: 'Le même chaudron qu’en Irlande, de l’autre côté de la mer.',
-    src: null },
+  { nom: 'Lannion',     lon:  -3.46, lat: 48.73, r: 1.5, f: 0.80,
+    dit: 'Les paysans disent à quel étang le serpent vient boire.',
+    src: { qui: 'Paul Sébillot, Le Folk-lore de France, t. I, 1904',
+           url: 'https://archive.org/details/lefolkloredefran01sbuoft' } },
+
+  { nom: 'Haute-Loire', lon:   3.88, lat: 45.05, r: 1.5, f: 0.80,
+    dit: 'Qui passe dessous change de sexe.',
+    src: { qui: 'Paul Sébillot, Le Folk-lore de France, t. I, 1904',
+           url: 'https://archive.org/details/lefolkloredefran01sbuoft' } },
+
+  { nom: 'Vosges',      lon:   6.90, lat: 48.10, r: 1.5, f: 0.80,
+    dit: 'Un panier glissé sous son pilier remonte plein d’or.',
+    src: { qui: 'Paul Sébillot, Le Folk-lore de France, t. I, 1904',
+           url: 'https://archive.org/details/lefolkloredefran01sbuoft' } },
 
   // -------------------------------------------------------------- Asie
   { nom: 'Ararat',      lon:  44.3, lat:  39.7, r: 4.0, f: 0.90,
     dit: 'L’arc de l’alliance, posé après les eaux.',
-    src: null },
+    src: { qui: 'Genèse 9, 13',
+           url: 'https://bible.com/bible/131/GEN.9.12-13' } },
 
   { nom: 'Indradhanush', lon: 78.0, lat:  25.0, r: 8.0, f: 0.95,
     dit: 'L’arc d’Indra, tendu quand la pluie cesse.',
@@ -112,7 +124,7 @@ export const LEGENDS = [
            url: 'https://www.agsa.sa.gov.au/collection-publications/collection/works/ngalyod-rainbow-serpent/29224/' } },
 
   { nom: 'Aotearoa',    lon: 175.5, lat: -39.0, r: 5.0, f: 0.90,
-    dit: 'Uenuku : l’arc dit s’il faut partir ou rester.',
+    dit: 'Uenuku, Kahukura, Haere : l’arc a plusieurs noms, et c’est un dieu courbé.',
     src: { qui: 'Te Ara, encyclopédie de Nouvelle-Zélande',
            url: 'https://teara.govt.nz/en/tawhirimatea-the-weather/page-6' } },
 
