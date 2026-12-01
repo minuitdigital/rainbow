@@ -498,8 +498,9 @@ const NOTES = {
       ['ici',      'la flaque : décroît en s’éloignant du piéton'],
       ['fuite',    'ce que la porte laisse passer la nuit']
     ],
-    pourquoi: 'MÉTÉO, LÉGENDES et CHANCE pèsent chacun sur leur mot, ramenés à '
-            + '100 % ; CHANCE pèse aussi sur la fuite.'
+    pourquoi: 'Les boutons MÉTÉO, LÉGENDES et CHANCE règlent combien compte '
+            + 'chaque mot. Vers –, le mot compte moins ; vers +, il compte plus. '
+            + 'CHANCE règle aussi la fuite.'
   },
 
   px: {
