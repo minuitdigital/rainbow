@@ -1,3 +1,2 @@
-# Rien : écran noir jusqu'à la carte.
 Window.SetBackgroundTopColor(0, 0, 0);
 Window.SetBackgroundBottomColor(0, 0, 0);
