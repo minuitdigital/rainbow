@@ -627,89 +627,124 @@
   <div class="sheet-inner" role="dialog" aria-modal="true" aria-labelledby="help-title">
     <button class="sheet-close" id="help-close" aria-label="Fermer">×</button>
     <h1 id="help-title">Estimateur d'arcs-en-ciel</h1>
-    <p class="lead">Une carte qui cherche, en temps réel, les quelques points
-      du globe où le ciel s'apprête à se plier.</p>
+    <p class="lead">Une carte qui estime la présence d'un arc-en-ciel sur
+      toute la Terre, d'après la météo, les légendes et la chance.</p>
 
     <h2>La porte</h2>
     <p>Le soleil doit se tenir entre l'horizon et <b>42°</b>. Au-delà, le
-      centre de l'arc — situé à l'opposé du soleil — passe sous l'horizon,
-      et il n'y a plus rien à voir, pour personne. Cette seule contrainte
-      dessine un anneau qui fait deux fois le tour de la Terre chaque jour,
-      à l'aube et au crépuscule.</p>
-    <p>C'est la seule partie exacte du calcul, et aucun curseur ne la
-      change : on ne croit pas en la hauteur du soleil, on la calcule.
-      La pluie et la légende lui sont soumises sans recours — ce qui est
-      vrai et ce qu'on raconte ont toujours besoin du soleil.</p>
+      centre de l'arc, situé à l'opposé du soleil, passe sous l'horizon : il
+      n'y a plus rien à voir, pour personne. Descartes a calculé cet angle
+      dans <i>Les Météores</i> (1637).</p>
+    <p>Cette seule contrainte dessine un anneau autour de la Terre. Chaque
+      lieu le traverse deux fois par jour, à l'aube et au crépuscule.</p>
+    <p>C'est la seule partie exacte du calcul, et aucun bouton ne la change :
+      on ne croit pas en la hauteur du soleil, on la calcule. La pluie et la
+      légende lui sont soumises sans recours. Ce qui est vrai et ce qu'on
+      raconte ont toujours besoin du soleil.</p>
 
     <h2>La croyance</h2>
-    <p>La porte ouverte, trois raisons d'y croire se partagent ce qui reste.
-      Les curseurs disent en laquelle vous croyez le plus — pousser l'une
-      pousse physiquement les deux autres, et la somme reste entière.</p>
-    <pre>présence = soleil × ( 55 % · météo + 20 % · légende + 25 % · chance )</pre>
+    <p>Trois raisons d'y croire : les trois boutons <b>MÉTÉO</b>,
+      <b>LÉGENDES</b> et <b>CHANCE</b>. Ils sont indépendants. Chacun dit
+      combien vous y croyez, et le logiciel ramène leur somme à 100 %. Tous
+      à zéro, la carte ne montre rien. Au départ : 55 % météo, 20 %
+      légendes, 25 % chance.</p>
     <dl class="terms">
-      <dt>météo</dt><dd>la pluie et la trouée — ce qui est vrai</dd>
-      <dt>légende</dt><dd>la foi attachée au lieu — ce qu'on raconte</dd>
-      <dt>chance</dt><dd>ce que vous portez sur vous — ce qui n'a pas de raison</dd>
+      <dt>météo</dt><dd>la pluie et la trouée : ce qui est vrai</dd>
+      <dt>légende</dt><dd>la croyance attachée au lieu : ce qu'on raconte</dd>
+      <dt>chance</dt><dd>ce que vous portez sur vous : ce qui n'a pas de raison</dd>
+    </dl>
+    <p>La formule exacte, celle que montre FORMULE :</p>
+    <pre>P = S·(B M + B L) + B C F·max(S, B φ)</pre>
+    <dl class="terms">
+      <dt>P</dt><dd>la présence, de 0 à 1 : ce que la carte peint</dd>
+      <dt>S</dt><dd>le soleil, ouvert de 0° à 42°</dd>
+      <dt>M · L · C</dt><dd>la météo, la légende du haut lieu le plus proche, la chance</dd>
+      <dt>F</dt><dd>la flaque autour du piéton</dd>
+      <dt>φ</dt><dd>la fuite</dd>
+      <dt>B</dt><dd>le bouton de chaque terme, ramené à 100 % ; devant φ, c'est CHANCE</dd>
     </dl>
     <p>Une <b>somme</b> et non un produit : avec un produit, un seul zéro
       éteindrait tout, et qui ne croirait qu'aux légendes ne verrait rien
       nulle part.</p>
-    <p>Partout on croit un peu à l'arc-en-ciel. Certains lieux beaucoup :
-      ils portent un petit arc et une baguette, et disent leur croyance
-      quand on s'approche.</p>
+    <p>Partout on croit un peu à l'arc-en-ciel : c'est le plancher. Certains
+      lieux beaucoup : ce sont les hauts lieux. Des grains de couleur s'en
+      échappent, et ils disent leur croyance quand on s'approche, avec sa
+      source, ou « sans source ».</p>
 
     <h2>Votre chance</h2>
     <p>La chance n'est pas un endroit du monde : c'est ce que vous portez.
-      Elle vous suit — une flaque centrée sur le piéton, qui s'élargit à
+      Elle vous suit : une flaque centrée sur le piéton, qui s'élargit à
       mesure que vous y croyez. Loin de vous, elle ne vaut rien.</p>
-    <p>Et c'est là, dans cette flaque seulement, que <b>la porte fuit</b> :
-      un arc peut s'allumer alors que le soleil est couché ou trop haut.
-      Il n'a aucune raison d'être là — c'est exactement ce que dit le
-      curseur. Ces arcs-là ne portent pas de durée : ce qui n'a pas de
-      raison n'a pas d'horaire.</p>
+    <p>C'est le seul terme qui ne dépend pas tout entier du soleil. Dans la
+      flaque, <b>la porte fuit</b> : un arc peut s'allumer quand le soleil
+      vient de se coucher, ou quand il dépasse 42°. La fuite est la plus
+      forte au bord de la porte et s'éteint 18° plus loin. Plus vous croyez
+      à la chance, plus elle passe. Cet arc n'a aucune raison d'être là, et
+      c'est exactement ce que dit le bouton. Il ne porte pas de durée : ce
+      qui n'a pas de raison n'a pas d'horaire.</p>
+    <p>Ce n'est pas l'arc lunaire. Celui-là existe, pâle, la nuit ; la carte
+      ne le cherche pas.</p>
 
     <h2>Le panneau</h2>
     <dl class="terms">
-      <dt>position</dt><dd>le réticule, au centre exact de l'écran</dd>
-      <dt>héliodon</dt><dd>la hauteur du soleil sur les 24 dernières heures</dd>
+      <dt>position</dt><dd>le piéton, au centre exact de l'écran</dd>
+      <dt>héliodon</dt><dd>la hauteur du soleil sur les 24 dernières heures, la porte en rouge</dd>
       <dt>présence</dt><dd>les trois croyances empilées, et leur somme</dd>
-      <dt>réglages</dt><dd>l'allure, pas la donnée — et elle se mémorise</dd>
+      <dt>réglages</dt><dd>les commandes de la plaque ; elles se mémorisent, sauf la position et le zoom</dd>
     </dl>
+    <p>Le panneau prend les couleurs de la formule : soleil rouge, météo
+      orange, légendes jaune, chance vert.</p>
     <p>L'axe du temps des deux graphes est <b>logarithmique</b> : la dernière
       minute occupe la moitié de la largeur, la dernière journée l'autre
-      moitié. Rien n'est mémorisé — le passé est <i>recalculé</i>, ce qui
-      permet de déplacer le réticule sans perdre l'histoire du lieu.</p>
+      moitié. Rien n'est mémorisé : le passé est <i>recalculé</i>. On peut
+      donc déplacer le piéton sans perdre l'histoire du lieu.</p>
 
     <h2>Les couleurs</h2>
-    <p>L'irisation ne code aucune valeur : c'est une palette d'interférence,
+    <p>L'irisation ne code aucune valeur. C'est une palette d'interférence,
       comme un film d'huile sur l'eau, et elle boucle. Ce qui dit la force,
       c'est l'<b>intensité</b> de la tache, pas sa teinte.</p>
-    <p>La case <b>dégradé</b> change d'encodage : la force passe alors par la
-      densité, en paliers et en points. C'est ce que fera l'écran à encre
-      électronique du tableau.</p>
+    <p>L'interrupteur <b>COULEUR</b> change d'encodage. Sur +, l'irisation.
+      Sur –, le dégradé : la force passe par la densité, en paliers et en
+      points.</p>
 
     <h2>Les étiquettes</h2>
-    <p>Une zone porte de une à cinq étiquettes. Ce ne sont pas cinq mesures
-      du même endroit mais <b>cinq observateurs</b> : celui qui est sur la
+    <p>Une tache porte de une à cinq étiquettes. Ce ne sont pas cinq mesures
+      du même endroit, mais <b>cinq observateurs</b> : celui qui est sur la
       crête voit l'arc, celui du fond de la vallée non. Un arc-en-ciel
       n'existe pas <i>à un endroit</i>, il existe <i>pour quelqu'un</i>.</p>
     <p>Le pourcentage est composite et volontairement poétique. La durée,
       elle, est exacte : c'est le temps qu'il reste avant que le soleil ne
       monte au-dessus de 42° ou ne touche l'horizon.</p>
 
+    <h2>Le son</h2>
+    <p>Le souffle est la lumière blanche : un bruit, qui se tait au repos.
+      Sur une tache, six filtres se resserrent sur ce bruit jusqu'à ce qu'il
+      chante. Ce sont les six couleurs de l'arc.</p>
+    <p>Chaque note vient d'une couleur, du rouge au violet, descendue de
+      quarante octaves. Mais toute la lumière visible tient en moins d'une
+      octave : à l'oreille, ce serait une grappe. L'écart entre les notes
+      est donc étiré. <b>L'ordre est vrai, l'écart ne l'est pas.</b></p>
+    <p>Un son marque un seuil franchi, pas un état. Les notes s'ouvrent à
+      l'entrée d'une tache et s'éteignent en quatre secondes. Le navigateur
+      demande un premier geste avant le moindre son.</p>
+
     <h2>Se déplacer</h2>
     <dl class="terms">
       <dt>glisser</dt><dd>tourner le globe, sans butée</dd>
+      <dt>deux doigts</dt><dd>zoomer, sur un écran tactile</dd>
       <dt>molette</dt><dd>zoom vers le curseur, jusqu'à ×32</dd>
+      <dt>double-clic</dt><dd>zoom ×2 ; avec Maj, on recule</dd>
       <dt>flèches</dt><dd>déplacement par pas</dd>
+      <dt>+ −</dt><dd>zoom</dd>
       <dt>0</dt><dd>recentrer</dd>
+      <dt>i</dt><dd>afficher ou cacher l'interface</dd>
+      <dt>?</dt><dd>cette feuille</dd>
       <dt>f</dt><dd>plein écran</dd>
     </dl>
 
     <h2>D'où viennent les données</h2>
-    <p>Projection <b>Equal Earth</b> — Šavrič, Patterson &amp; Jenny (2018),
-      recommandée par l'ONU le 4 septembre 2026 : elle rend à chaque pays sa
-      surface réelle.<br>
+    <p>Projection <b>Equal Earth</b> — Šavrič, Patterson &amp; Jenny (2018) :
+      elle rend à chaque pays sa surface réelle.<br>
       Altitudes et bathymétrie — <b>ETOPO 2022</b>, NOAA NCEI.<br>
       Traits de côte, lacs, lieux habités — <b>Natural Earth</b>.<br>
       Pluie et rayonnement direct —
@@ -717,19 +752,17 @@
       data by Open-Meteo.com</a>, sous licence CC-BY 4.0.</p>
 
     <h2>Le temps qu'il fait</h2>
-    <p>Le réglage <b>horloge</b> dit d'où vient la pluie. En <b>météo</b>, la
-      carte suit l'heure réelle et lit une prévision relevée une fois par
-      jour sur toute la Terre, à un degré de côté ; le curseur du bas cesse
-      alors d'être une vitesse pour devenir un <i>quand</i>, d'hier à
-      après-demain. En <b>dev</b>, la pluie redevient un bruit fractal qu'on
-      peut accélérer jusqu'à voir tourner les saisons.</p>
+    <p>La carte suit l'heure réelle. Elle lit une prévision de quatre jours
+      sur toute la Terre, en cases de 4° de côté, par pas de trois heures. Un
+      robot la relève une fois par jour. Le bouton <b>HORAIRE</b> déplace la
+      carte d'un jour : hier, maintenant, demain.</p>
     <p>Ce que la carte appelle la <b>trouée</b> n'est pas une figure de
-      style : c'est le rayonnement <i>direct</i> reçu au sol, rapporté à ce
+      style. C'est le rayonnement <i>direct</i> reçu au sol, rapporté à ce
       qu'un ciel parfaitement clair donnerait à cette hauteur de soleil. Il
-      dit littéralement si des rayons non interceptés arrivent jusqu'à vous
-      — ce qui est la condition même d'un arc-en-ciel. Et la pluie retenue
-      est celle du <i>voisinage</i> : on ne voit pas d'arc sous l'averse, on
-      le voit à côté d'elle.</p>
+      dit si des rayons non interceptés arrivent jusqu'à vous : c'est la
+      condition même d'un arc-en-ciel. Et la pluie retenue est celle du
+      <i>voisinage</i> : on ne voit pas d'arc sous l'averse, on le voit à
+      côté d'elle.</p>
   </div>
 </div>
 
