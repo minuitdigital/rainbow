@@ -6,12 +6,11 @@
 //  `history.past` et le pose à l'écran.
 // =========================================================================
 
-import { view, beliefWeights, faceNorth, centre, centreVec, sx, sy,
-         simDate, drift, driftChance, liveReperes,
+import { view, beliefWeights, faceNorth, centre, centreVec,
+         simDate, drift, driftChance,
          beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
 import { GAIN, SUN_MAX, SPILL_DEG, openFor, nearestLegend,
          LEGEND_POINTS, solar } from './sky.js';
-import { flatten, matT, geoVec } from './projection.js';
 import { past, recall, posOf, AGE_MAX } from './history.js';
 import { brightest } from './zones.js';
 import { evenement, reglage } from './son.js';
@@ -1124,27 +1123,15 @@ function maison() {
   evenement('maison');
 }
 
-// REPÈRE. Pose un repère sous le piéton, ou l'efface s'il y en a un —
-// jugé À L'ÉCRAN, à la taille du signe. Vit un jour, mémorisé à part.
-const REPERE_PX = 12;
+// REPÈRE. Pose sous le piéton une icône de la collection, jamais la même que
+// la dernière. Elle reste jusqu'à MAISON, mémorisée à part.
 const REPERE_KEY = 'estimateur.reperes.1';
 
 function repere() {
-  view.reperes = liveReperes();
-  const Rt = matT(view.R), k = view.look.icon / 15;
-  const hit = view.reperes.findIndex(r => {
-    const f = flatten(Rt, geoVec(r.lon, r.lat));
-    return Math.hypot(sx(f[0]) - view.W / 2 - view.ox, sy(f[1]) - view.H / 2) < REPERE_PX * k;
-  });
-  if (byId('p-poeme').checked) { view.reperes = []; evenement('maison'); } // geste caché : POÈME + REPÈRE efface tout
-  else if (hit >= 0) view.reperes.splice(hit, 1);
-  else {
-    // Une icône de la collection, jamais la même que la dernière posée.
-    const [lon, lat] = centre(), prev = view.reperes[view.reperes.length - 1];
-    let k;
-    do k = Math.floor(Math.random() * ICONS.length); while (prev && k === prev.k);
-    view.reperes.push({ lon, lat, at: Date.now(), k });
-  }
+  const [lon, lat] = centre(), prev = view.reperes[view.reperes.length - 1];
+  let k;
+  do k = Math.floor(Math.random() * ICONS.length); while (prev && k === prev.k);
+  view.reperes.push({ lon, lat, at: Date.now(), k });
   saveReperes();
   repaint();
 }
@@ -1161,7 +1148,6 @@ function loadReperes() {
       typeof r.lon === 'number' && typeof r.lat === 'number' && typeof r.at === 'number');
     for (const r of view.reperes) if (typeof r.k !== 'number') r.k = Math.floor(Math.random() * ICONS.length);
   } catch (e) { /* tant pis */ }
-  view.reperes = liveReperes();
 }
 
 // LES RÉGLAGES 1.2. Le Pi fait foi : on lit les siens, puis chaque geste

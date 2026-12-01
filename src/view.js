@@ -45,7 +45,7 @@ export const view = {
 
   /**
    * LES REPÈRES : { lon, lat, at }, `at` en ms d'horloge réelle. Aucun poids
-   * dans la présence ; ils durent un jour au plus (REPERE_MS).
+   * dans la présence ; ils restent jusqu'à MAISON.
    */
   reperes: [],
 
@@ -220,12 +220,6 @@ export function beliefWeights() {
   if (s <= 0) return { m: 0, l: 0, c: 0 };
   return { m: b.m / s, l: b.l / s, c: b.c / s };
 }
-
-/** Un repère dure un jour au plus, en temps réel. */
-const REPERE_MS = 24 * 3600000;
-
-export const liveReperes = () =>
-  view.reperes.filter(r => Date.now() - r.at < REPERE_MS);
 
 // --------------------------------------------------------------- l'échelle
 

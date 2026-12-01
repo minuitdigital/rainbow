@@ -9,7 +9,7 @@
 
 import { DEG, RAD, M, fy, fyp, clamp1, flatten, matT, geoVec, angDist } from './projection.js';
 import { arcLevel } from './son.js';
-import { view, scale, sx, sy, gait, liveReperes, coastWidth, r12 } from './view.js';
+import { view, scale, sx, sy, gait, coastWidth, r12 } from './view.js';
 import { zones } from './zones.js';
 import { CITY, tierAt, placeLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
@@ -547,109 +547,138 @@ function drawWalker(cx, cy, k, phase) {
 
 // ---------------------------------------------------------- les repères
 // REPÈRE pose une icône tirée d'une collection, jamais deux fois de suite
-// la même (src/panel.js). Les huit du proto 1.2, PROVISOIRES : la collection
-// est à dessiner dans le projet Claude. `s` : la taille, `t` : le temps en s.
+// la même (src/panel.js). Les douze de icones.html (projet Claude), recopiées
+// telles quelles. `s` : la taille, `t` : le temps en s.
 
 const K = '#1a1a1a';
 const ICON_PX = 34;            // côté d'une icône à ICÔNES d'usine, comme dans le proto
+const BOW = ARC6.map(c => `rgb(${c})`);
+let g;                         // = ink, posé par drawReperes
 
-function eyes(x, y, s, shut) {
-  ink.fillStyle = ink.strokeStyle = K;
-  if (shut) {
-    ink.lineWidth = s * .06;
-    for (const e of [-1, 1]) { ink.beginPath(); ink.arc(x + e * s * .12, y, s * .06, 0, Math.PI); ink.stroke(); }
+const lw = s => g.lineWidth = Math.max(1.2, s * .06);
+function eyes(x, y, s, sl) {
+  g.fillStyle = K; g.strokeStyle = K;
+  if (sl) {
+    lw(s);
+    g.beginPath(); g.arc(x - s * .12, y, s * .06, 0, Math.PI); g.stroke();
+    g.beginPath(); g.arc(x + s * .12, y, s * .06, 0, Math.PI); g.stroke();
     return;
   }
-  ink.beginPath(); ink.arc(x - s * .12, y, s * .045, 0, 7); ink.arc(x + s * .12, y, s * .045, 0, 7); ink.fill();
+  g.beginPath(); g.arc(x - s * .12, y, s * .045, 0, 7); g.arc(x + s * .12, y, s * .045, 0, 7); g.fill();
 }
-function smile(x, y, s) {
-  ink.strokeStyle = K; ink.lineWidth = s * .05;
-  ink.beginPath(); ink.arc(x, y, s * .1, 0.2, Math.PI - 0.2); ink.stroke();
+function smile(x, y, s) { g.strokeStyle = K; lw(s * .85); g.beginPath(); g.arc(x, y, s * .1, 0.2, Math.PI - 0.2); g.stroke(); }
+function cloud(x, y, s, f) {
+  const sh = () => {
+    g.beginPath(); g.arc(x - s * .22, y + s * .05, s * .2, 0, 7); g.arc(x + s * .25, y + s * .05, s * .2, 0, 7);
+    g.moveTo(x + s * .27, y - s * .08); g.arc(x, y - s * .08, s * .27, 0, 7); g.rect(x - s * .22, y - s * .05, s * .47, s * .3);
+  };
+  // Le contour à double épaisseur, puis l'aplat par-dessus : il n'en reste que le bord.
+  g.lineWidth = Math.max(1.2, s * .06) * 2; g.strokeStyle = K; g.lineJoin = 'round'; sh(); g.stroke();
+  g.fillStyle = f; sh(); g.fill();
 }
-function cloud(x, y, s, fill) {
-  ink.fillStyle = fill; ink.strokeStyle = K; ink.lineWidth = s * .06;
-  ink.beginPath();
-  ink.arc(x - s * .22, y + s * .05, s * .2, Math.PI * .5, Math.PI * 1.5);
-  ink.arc(x, y - s * .08, s * .27, Math.PI, 0);
-  ink.arc(x + s * .25, y + s * .05, s * .2, Math.PI * 1.5, Math.PI * .5);
-  ink.closePath(); ink.fill(); ink.stroke();
+function sun(x, y, s, t, r) {
+  g.strokeStyle = '#f2b51c'; lw(s * 1.3);
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4 + t * .6;
+    g.beginPath(); g.moveTo(x + Math.cos(a) * s * r * 1.25, y + Math.sin(a) * s * r * 1.25);
+    g.lineTo(x + Math.cos(a) * s * r * 1.85, y + Math.sin(a) * s * r * 1.85); g.stroke();
+  }
+  g.fillStyle = '#ffd23a'; g.strokeStyle = K; lw(s); g.beginPath(); g.arc(x, y, s * r, 0, 7); g.fill(); g.stroke();
+}
+function drop(x, y, s, f) {
+  g.fillStyle = f || '#5aa9e6'; g.strokeStyle = K; lw(s);
+  g.beginPath(); g.moveTo(x, y - s * .42);
+  g.bezierCurveTo(x + s * .1, y - s * .2, x + s * .3, y, x + s * .3, y + s * .14);
+  g.arc(x, y + s * .14, s * .3, 0, Math.PI);
+  g.bezierCurveTo(x - s * .3, y, x - s * .1, y - s * .2, x, y - s * .42); g.fill(); g.stroke();
+}
+function rain(x, y, s, t, n, sl) {
+  g.strokeStyle = '#2f7fd0'; lw(s); g.lineCap = 'round';
+  for (let k = 0; k < n; k++) {
+    const ph = ((t * 1.6 + k * .37) % 1), xx = x + (k - (n - 1) / 2) * s * .2, yy = y + ph * s * .3;
+    g.globalAlpha = 1 - ph; g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx - sl * s * .06, yy + s * .11); g.stroke();
+  }
+  g.globalAlpha = 1; g.lineCap = 'butt';
+}
+function bow(x, y, s, r0, bw, a0, a1) {
+  for (let k = 0; k < 6; k++) { g.strokeStyle = BOW[k]; g.lineWidth = bw; g.beginPath(); g.arc(x, y, r0 - k * bw, a0, a1); g.stroke(); }
 }
 
 export const ICONS = [
-  (x, y, s, t) => {                                   // soleil à lunettes
-    ink.strokeStyle = '#f2b51c'; ink.lineWidth = s * .08;
-    for (let k = 0; k < 8; k++) {
-      const a = k * Math.PI / 4 + t * .6;
-      ink.beginPath(); ink.moveTo(x + Math.cos(a) * s * .34, y + Math.sin(a) * s * .34);
-      ink.lineTo(x + Math.cos(a) * s * .5, y + Math.sin(a) * s * .5); ink.stroke();
-    }
-    ink.fillStyle = '#ffd23a'; ink.strokeStyle = K; ink.lineWidth = s * .06;
-    ink.beginPath(); ink.arc(x, y, s * .27, 0, 7); ink.fill(); ink.stroke();
-    ink.fillStyle = K;
-    ink.fillRect(x - s * .2, y - s * .06, s * .16, s * .08); ink.fillRect(x + s * .04, y - s * .06, s * .16, s * .08);
-    smile(x, y + s * .02, s);
+  (x, y, s, t) => {                                   // 1 · soleil à lunettes
+    sun(x, y, s, t, .27); g.fillStyle = K;
+    g.fillRect(x - s * .2, y - s * .06, s * .16, s * .08); g.fillRect(x + s * .04, y - s * .06, s * .16, s * .08);
+    g.fillRect(x - s * .05, y - s * .05, s * .1, s * .025); smile(x, y + s * .02, s);
   },
-  (x, y, s, t) => {                                   // nuage qui dort
+  (x, y, s, t) => {                                   // 2 · la trouée
+    const b = Math.sin(t * 1.5) * s * .03;
+    sun(x + s * .12, y - s * .1 + b, s, t * .5, .2); eyes(x + s * .12, y - s * .14 + b, s * .7);
+    cloud(x - s * .05, y + s * .12, s * .9, '#fff');
+  },
+  (x, y, s, t) => {                                   // 3 · nuage qui dort
     cloud(x, y, s, '#fff'); eyes(x, y + s * .03, s, true);
-    ink.fillStyle = K; ink.font = `600 ${s * .22}px system-ui`;
-    ink.fillText('z', x + s * .3, y - s * .3 - Math.sin(t * 2) * s * .05);
+    g.fillStyle = K; g.font = `600 ${s * .22}px system-ui`; g.fillText('z', x + s * .3, y - s * .3 - Math.sin(t * 2) * s * .05);
   },
-  (x, y, s) => {                                      // goutte
-    ink.fillStyle = '#5aa9e6'; ink.strokeStyle = K; ink.lineWidth = s * .06;
-    ink.beginPath(); ink.moveTo(x, y - s * .42);
-    ink.bezierCurveTo(x + s * .1, y - s * .2, x + s * .3, y, x + s * .3, y + s * .14);
-    ink.arc(x, y + s * .14, s * .3, 0, Math.PI);
-    ink.bezierCurveTo(x - s * .3, y, x - s * .1, y - s * .2, x, y - s * .42);
-    ink.fill(); ink.stroke(); eyes(x, y + s * .1, s); smile(x, y + s * .14, s);
+  (x, y, s, t) => {                                   // 4 · nuage qui pleut
+    rain(x, y + s * .12, s, t, 3, 0); cloud(x, y - s * .1, s, '#dfe3e8'); eyes(x, y - s * .07, s * .8);
   },
-  (x, y, s) => {                                      // orage
+  (x, y, s, t) => {                                   // 5 · nuage d'orage, l'éclair clignote
     cloud(x, y - s * .12, s * .85, '#9aa0a6');
-    ink.fillStyle = '#ffd23a'; ink.strokeStyle = K; ink.lineWidth = s * .05;
-    ink.beginPath(); ink.moveTo(x + s * .05, y); ink.lineTo(x - s * .12, y + s * .24); ink.lineTo(x, y + s * .24);
-    ink.lineTo(x - s * .08, y + s * .46); ink.lineTo(x + s * .16, y + s * .16); ink.lineTo(x + s * .03, y + s * .16);
-    ink.lineTo(x + s * .12, y); ink.closePath(); ink.fill(); ink.stroke();
-  },
-  (x, y, s, t) => {                                   // flocon
-    ink.save(); ink.translate(x, y); ink.rotate(t * .4);
-    ink.strokeStyle = '#4f8fd6'; ink.lineWidth = s * .07; ink.lineCap = 'round';
-    for (let k = 0; k < 6; k++) {
-      ink.rotate(Math.PI / 3); ink.beginPath();
-      ink.moveTo(0, 0); ink.lineTo(0, -s * .42);
-      ink.moveTo(0, -s * .26); ink.lineTo(s * .1, -s * .34);
-      ink.moveTo(0, -s * .26); ink.lineTo(-s * .1, -s * .34); ink.stroke();
+    if (Math.sin(t * 5) > -.6) {
+      g.fillStyle = '#ffd23a'; g.strokeStyle = K; lw(s * .8);
+      g.beginPath(); g.moveTo(x + s * .05, y); g.lineTo(x - s * .12, y + s * .24); g.lineTo(x, y + s * .24);
+      g.lineTo(x - s * .08, y + s * .46); g.lineTo(x + s * .16, y + s * .16); g.lineTo(x + s * .03, y + s * .16);
+      g.lineTo(x + s * .12, y); g.closePath(); g.fill(); g.stroke();
     }
-    ink.restore();
   },
-  (x, y, s, t) => {                                   // parapluie
-    ink.save(); ink.translate(x, y); ink.rotate(Math.sin(t * 2) * .12);
-    ink.fillStyle = '#e8423b'; ink.strokeStyle = K; ink.lineWidth = s * .06;
-    ink.beginPath(); ink.arc(0, 0, s * .4, Math.PI, 0);
-    for (let k = 3; k >= 0; k--) ink.arc(-s * .3 + k * s * .2, 0, s * .1, 0, Math.PI, true);
-    ink.fill(); ink.stroke();
-    ink.beginPath(); ink.moveTo(0, 0); ink.lineTo(0, s * .36); ink.arc(-s * .08, s * .36, s * .08, 0, Math.PI); ink.stroke();
-    ink.restore();
+  (x, y, s, t) => {                                   // 6 · goutte contente
+    const b = Math.abs(Math.sin(t * 3)) * s * .05;
+    drop(x, y - b, s); eyes(x, y + s * .1 - b, s); smile(x, y + s * .14 - b, s);
   },
-  (x, y, s) => {                                      // arc entre deux nuages
-    ink.lineWidth = s * .07;
-    for (let k = 0; k < 6; k++) {
-      ink.strokeStyle = `rgb(${ARC6[k]})`;
-      ink.beginPath(); ink.arc(x, y + s * .2, s * (.42 - k * .065), Math.PI, 0); ink.stroke();
-    }
+  (x, y, s, t) => {                                   // 7 · parapluie
+    g.save(); g.translate(x, y); g.rotate(Math.sin(t * 2) * .12);
+    g.fillStyle = '#e8423b'; g.strokeStyle = K; lw(s);
+    g.beginPath(); g.arc(0, 0, s * .4, Math.PI, 0);
+    for (let k = 3; k >= 0; k--) g.arc(-s * .3 + k * s * .2, 0, s * .1, 0, Math.PI, true);
+    g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(0, s * .36); g.arc(-s * .08, s * .36, s * .08, 0, Math.PI); g.stroke();
+    g.restore();
+  },
+  (x, y, s, t) => {                                   // 8 · giboulée
+    sun(x - s * .2, y - s * .2, s, t, .15); rain(x + s * .08, y + s * .12, s * .9, t, 3, 1);
+    cloud(x + s * .1, y - s * .05, s * .75, '#fff');
+  },
+  (x, y, s) => {                                      // 9 · arc entre deux nuages
+    bow(x, y + s * .2, s, s * .42, s * .07, Math.PI, 0);
     cloud(x - s * .36, y + s * .22, s * .45, '#fff'); cloud(x + s * .36, y + s * .22, s * .45, '#fff');
   },
-  (x, y, s) => {                                      // lune au bonnet
-    ink.fillStyle = '#f3e6a8'; ink.strokeStyle = K; ink.lineWidth = s * .06;
-    ink.beginPath(); ink.arc(x, y, s * .34, -1.9, 1.9); ink.arc(x + s * .16, y, s * .27, 1.75, -1.75, true);
-    ink.closePath(); ink.fill(); ink.stroke();
-    ink.fillStyle = '#3d5bb0';
-    ink.beginPath(); ink.moveTo(x - s * .28, y - s * .2); ink.lineTo(x + s * .05, y - s * .5); ink.lineTo(x + s * .02, y - s * .22);
-    ink.closePath(); ink.fill();
-    ink.fillStyle = '#fff'; ink.beginPath(); ink.arc(x + s * .05, y - s * .5, s * .05, 0, 7); ink.fill();
-    eyes(x - s * .12, y, s, true);
+  (x, y, s) => {                                      // 10 · arc double, le second inversé
+    g.globalAlpha = .55;
+    for (let k = 0; k < 6; k++) {
+      g.strokeStyle = BOW[5 - k]; g.lineWidth = s * .04;
+      g.beginPath(); g.arc(x, y + s * .25, s * (.47 - k * .04), Math.PI, 0); g.stroke();
+    }
+    g.globalAlpha = 1; bow(x, y + s * .25, s, s * .3, s * .045, Math.PI, 0);
+  },
+  (x, y, s, t) => {                                   // 11 · arc qui sourit, et cligne
+    bow(x, y + s * .22, s, s * .42, s * .07, Math.PI, 0);
+    eyes(x, y - s * .02, s * .9, Math.sin(t * 1.3) > .95); smile(x, y + s * .02, s * .9);
+  },
+  (x, y, s, t) => {                                   // 12 · la goutte et le prisme
+    g.strokeStyle = '#fff'; g.lineWidth = s * .07;
+    g.beginPath(); g.moveTo(x - s * .48, y - s * .2); g.lineTo(x - s * .1, y - s * .05); g.stroke();
+    g.strokeStyle = K; lw(s * .5);
+    g.beginPath(); g.moveTo(x - s * .48, y - s * .2); g.lineTo(x - s * .1, y - s * .05); g.stroke();
+    drop(x - s * .05, y, s * .75, '#cfe6f7');
+    const p = (Math.sin(t * 2) + 1) / 2;
+    for (let k = 0; k < 6; k++) {
+      g.strokeStyle = BOW[k]; g.lineWidth = s * .035;
+      g.beginPath(); g.moveTo(x + s * .08, y + s * .08); g.lineTo(x + s * .45, y + s * (k * .07) + p * s * .02); g.stroke();
+    }
   }
 ];
 
-/** Vrai s'il y a une icône à l'écran : quatre bougent, la boucle doit tourner. */
+/** Vrai s'il y a une icône à l'écran : elles bougent, la boucle doit tourner. */
 let iconsShown = false, iconsPop = false;
 export const iconsLive = () => iconsShown;
 /** Une icône en train d'apparaître : à pleine cadence, pas à vingt images. */
@@ -658,9 +687,10 @@ export const iconsPopping = () => iconsPop;
 function drawReperes(Rt) {
   const S = ICON_PX * view.look.icon / ICON0, now = performance.now() / 1000;
   iconsShown = iconsPop = false;
+  g = ink;
   ink.textAlign = 'left';
   ink.textBaseline = 'alphabetic';
-  for (const r of liveReperes()) {
+  for (const r of view.reperes) {
     const f = flatten(Rt, geoVec(r.lon, r.lat));
     if (Math.abs(f[2]) > 179.1) continue;
     const X = sx(f[0]), Y = sy(f[1]);
