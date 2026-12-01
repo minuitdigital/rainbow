@@ -136,6 +136,7 @@ def read_pad():
             time.sleep(2)
             continue
         no_dead_zone()
+        last = time.monotonic()   # la rafale d'ouverture part entière, 20 ms après
         try:
             while True:
                 if select.select([fd], [], [], 0.02)[0]:
