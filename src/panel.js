@@ -1204,6 +1204,7 @@ export function applyR12(o) {
 
 function initR12() {
   applyR12(r12);
+  if (!KEEP) return;   // /reglages n'existe que sur le service du Pi : pas de 404 sur la page publique
   fetch('/reglages').then(r => r.ok ? r.json() : Promise.reject()).then(o => {
     applyR12(o);
     byId('r12').hidden = false;
