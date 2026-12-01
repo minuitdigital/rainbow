@@ -63,7 +63,8 @@ function trackMotion(now) {
 // consomme rien : c'est ce qui la rend supportable sur un mur.
 
 const PANEL_MOVE_MS = 125;
-let dirty = true, rafId = 0, last = performance.now(), lastScan = -1e9, lastPanel = -1e9;
+let dirty = true, rafId = 0, last = performance.now(), lastScan = -1e9, lastPanel = -1e9, lastInk = -1e9;
+const GRAIN_MS = 48;
 
 function invalidate() {
   dirty = true;
@@ -121,11 +122,15 @@ function frame(now) {
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
   // Le petit arc (son) et les grains des hauts lieux ne redessinent, eux
   // aussi, que l'encre.
-  const sounding = arcActive() || grainsLive();
-  const legsOnly = (walking || sounding) && !dirty && !animating;
-  if (walking || sounding) animating = true;
+  const sounding = arcActive(), grainy = grainsLive();
+  const legsOnly = (walking || sounding || grainy) && !dirty && !animating;
+  if (walking || sounding || grainy) animating = true;
 
-  if (legsOnly) trace(centre());
+  // Les grains seuls : vingt images par seconde. Ils vont à 4 px/s, un pixel
+  // tous les quarts de seconde ; à 60, l'encre entière coûtait 2,5 cœurs du Pi.
+  if (legsOnly) {
+    if (walking || sounding || now - lastInk >= GRAIN_MS) { trace(centre()); lastInk = now; }
+  }
   else if (dirty || animating) {
     dirty = false;
     glSize(moving ? Math.min(view.gls, view.glsMove) : view.gls);
