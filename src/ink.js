@@ -604,9 +604,10 @@ function drawReperes(Rt) {
 // Accrochés à la carte (lon / lat) ; la teinte suit la distance dessinée à
 // l'écran, un tour rouge → violet → rouge tous les `r12.tour` px.
 
-/** La teinte à t tours, arrondie au 1/72 : les segments de même couleur partent ensemble. */
+/** La teinte à t tours, au 1/36 (10 px au réglage d'usine, l'épaisseur du
+ *  trait) : les segments de même couleur partent d'un seul `stroke`. */
 function cycColour(t) {
-  const x = Math.round((t - Math.floor(t)) * 72) / 12, i = Math.floor(x) % 6, f = x - Math.floor(x);
+  const x = Math.round((t - Math.floor(t)) * 36) / 6, i = Math.floor(x) % 6, f = x - Math.floor(x);
   const a = ARC6[i], b = ARC6[(i + 1) % 6];
   return `rgb(${a[0] + (b[0] - a[0]) * f | 0},${a[1] + (b[1] - a[1]) * f | 0},${a[2] + (b[2] - a[2]) * f | 0})`;
 }
@@ -621,35 +622,62 @@ export function recordTrait(lon, lat) {
   if (dd >= 2) t.pts.push({ lon, lat, d: last.d + dd });
 }
 
-function drawTraits(Rt) {
+function paintTraits(g, Rt) {
   const w = r12.trait, { W, H } = view;
-  ink.lineCap = 'round';
-  ink.lineJoin = 'round';
-  ink.lineWidth = w;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.lineWidth = w;
   for (const t of view.traits) {
     let prev = null, colour = '';
-    for (const p of t.pts) {
+    const end = t.pts.length - 1;
+    for (let i = 0; i <= end; i++) {
+      const p = t.pts[i];
       const f = flatten(Rt, geoVec(p.lon, p.lat));
       const q = [sx(f[0]), sy(f[1]), f[2], p.d];
-      if (t.pts.length === 1) {                 // un appui sans pas : un point
-        ink.fillStyle = cycColour(p.d / r12.tour);
-        ink.beginPath(); ink.arc(q[0], q[1], w / 2, 0, 6.2832); ink.fill();
+      if (!end) {                               // un appui sans pas : un point
+        g.fillStyle = cycColour(p.d / r12.tour);
+        g.beginPath(); g.arc(q[0], q[1], w / 2, 0, 6.2832); g.fill();
       }
+      // Dézoomé, les points s'entassent : un sommet tous les 2 px suffit.
+      if (prev && i < end && Math.abs(q[0] - prev[0]) + Math.abs(q[1] - prev[1]) < 2) continue;
       // Pas de ligne à travers le bord de la carte, ni hors de l'écran.
       const cut = !prev || Math.abs(q[2] - prev[2]) > 180
         || (Math.max(q[0], prev[0]) < -w || Math.min(q[0], prev[0]) > W + w
             || Math.max(q[1], prev[1]) < -w || Math.min(q[1], prev[1]) > H + w);
       const c = cycColour(q[3] / r12.tour);
       if (cut || c !== colour) {
-        if (colour) ink.stroke();
+        if (colour) g.stroke();
         colour = '';
-        if (!cut) { ink.strokeStyle = colour = c; ink.beginPath(); ink.moveTo(prev[0], prev[1]); }
+        if (!cut) { g.strokeStyle = colour = c; g.beginPath(); g.moveTo(prev[0], prev[1]); }
       }
-      if (!cut) ink.lineTo(q[0], q[1]);
+      if (!cut) g.lineTo(q[0], q[1]);
       prev = q;
     }
-    if (colour) ink.stroke();
+    if (colour) g.stroke();
   }
+}
+
+// Les traits en image, refaite seulement quand la carte ou les traits
+// changent : au repos, les grains redessinent l'encre vingt fois par seconde.
+const trCv = document.createElement('canvas');
+const trG = trCv.getContext('2d');
+let trKey = '', trLast = null;
+
+function drawTraits(Rt) {
+  if (!view.traits.length) return;
+  const { W, H, dpr } = view, last = view.traits[view.traits.length - 1];
+  const key = [...view.R, view.zoom, W, H, view.ox, dpr, view.traits.length,
+               last.pts.length, r12.trait, r12.tour].join();
+  if (key !== trKey || last !== trLast) {     // `last` : MAISON a pu tout effacer
+    trKey = key; trLast = last;
+    if (trCv.width !== Math.round(W * dpr) || trCv.height !== Math.round(H * dpr)) {
+      trCv.width = Math.round(W * dpr); trCv.height = Math.round(H * dpr);
+    }
+    trG.setTransform(dpr, 0, 0, dpr, 0, 0);
+    trG.clearRect(0, 0, W, H);
+    paintTraits(trG, Rt);
+  }
+  ink.drawImage(trCv, 0, 0, W, H);
 }
 
 /** Le piéton, par rapport à la taille commune des icônes. */
