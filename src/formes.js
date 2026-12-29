@@ -54,7 +54,8 @@ export function centrePix(s, p) {
   return [(p - DEB[s][r] + 0.5) / n * 360 - 180, inverseEE(0, -YMAX + (r + 0.5) * H4 * s / 4)[1] * RAD];
 }
 
-const caseDe = (lon, lat) => Math.min(179, Math.floor(lat + 90)) * NX + Math.min(359, Math.floor(lon + 180));
+/** La case de 1° sous un point. */
+export const caseDe = (lon, lat) => Math.min(179, Math.floor(lat + 90)) * NX + Math.min(359, Math.floor(lon + 180));
 /** Le pixel où tombe le centre de chaque case ; la case sous le centre de chaque pixel fin ; les lieux. */
 const pres = {};
 for (const s of [4, 2, 1]) pres[s] = Int32Array.from({ length: N }, (_, i) => pixAt(s, i % NX - 179.5, Math.floor(i / NX) - 89.5));
