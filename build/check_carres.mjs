@@ -70,6 +70,7 @@ const { sunElev, legendSquares } = await import('../src/sky.js');
 
 await new Promise(ok => initWeather(ok));
 view.clock = 'meteo';
+view.look.trait90 = 0.301;                          // celui des planches ; la page est à 0,50
 
 let bad = 0;
 const check = (ok, what, more = '') => {

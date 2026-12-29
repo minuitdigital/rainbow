@@ -18,10 +18,14 @@ import { wxNote } from './weather.js';
 const NX = 360, NY = 180, N = NX * NY;
 const lonOf = i => i % NX - 179.5, latOf = i => Math.floor(i / NX) - 89.5;
 
+// Un lieu posé sur un degré entier est au bord d'un carré : la rotation de la
+// carte (float32) rend −60,0000004 au lieu de −60, et ferait lire le voisin.
+const net = v => Math.round(v * 1e5) / 1e5;
+
 /** Le numéro du carré de 1° sous un point. MIROIR de src/shader.js. */
 export const caseAt = (lon, lat) =>
-  Math.max(0, Math.min(179, Math.floor(lat + 90))) * NX
-  + Math.max(0, Math.min(359, Math.floor(lon + 180)));
+  Math.max(0, Math.min(179, Math.floor(net(lat) + 90))) * NX
+  + Math.max(0, Math.min(359, Math.floor(net(lon) + 180)));
 
 /** Le soleil de l'heure k (heures depuis 1970 ; k couvre l'heure qui précède). */
 export const sunOf = k => solar(new Date((k - 0.5) * 3600000));

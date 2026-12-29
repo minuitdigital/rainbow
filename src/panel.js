@@ -145,8 +145,8 @@ const KNOBS = {
                   apply: t => { view.look.seuil = t; repaint(); } },
 
   // Le trait du 90, provisoire : la note météo qui vaut 90 (ALGORITHME §13).
-  's-trait90':  { fmt: t => tween(0.001, 1.001, t).toFixed(3),
-                  apply: t => { view.look.trait90 = tween(0.001, 1.001, t); repaint(); } },
+  's-trait90':  { fmt: t => tween(0.01, 1.01, t).toFixed(2).replace('.', ','),
+                  apply: t => { view.look.trait90 = tween(0.01, 1.01, t); repaint(); } },
 
   // LÉGENDES : où s'éteint la tache d'un lieu. CHANCE : le nombre des carrés.
   's-portee':   { fmt: t => tween(0.5, 5.5, t).toFixed(1).replace('.', ',') + '°',
@@ -610,7 +610,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, clock: clockWanted, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pix: view.pix, pal: view.pal, coasts: view.coasts, carre: view.carre, pi: piDone, sens: 2 };
+                pix: view.pix, pal: view.pal, coasts: view.coasts, carre: view.carre, pi: piDone, sens: 3 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -627,7 +627,9 @@ function loadKnobs() {
   }
   if (!o) return;
   // Avant les carrés (« sens » : 1), les trois croyances étaient des parts d'une somme.
-  if (o.sens !== 2) delete o.belief;
+  if (!(o.sens >= 2)) delete o.belief;
+  // Le trait du 90 est passé de 0,301 à 0,50 (« sens » : 3).
+  if (!(o.sens >= 3)) delete o['s-trait90'];
   // Sur le tableau, la plaque fait foi : ses commandes arrivent du service
   // (js0, GPIO) dès la connexion. On ne garde que l'admin (DECISIONS §14).
   if (new URLSearchParams(location.search).has('pi'))

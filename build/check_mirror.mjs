@@ -23,11 +23,11 @@ const PY   = src('build/make_carres.py');
 const RULES = [
   ['la colonne sous un point',
     GLSL, /clamp\(int\(floor\(lon \+ ([\d.]+)\)\), 0, (\d+)\)/,
-    CAR,  /(?=Math\.min\(\d+, Math\.floor\(lon \+ (\d+)\))Math\.min\((\d+)/],
+    CAR,  /(?=Math\.min\(\d+, Math\.floor\(net\(lon\) \+ (\d+)\))Math\.min\((\d+)/],
 
   ['la ligne sous un point',
     GLSL, /clamp\(int\(floor\(lat \+ ([\d.]+)\)\), 0, (\d+)\)/,
-    CAR,  /(?=Math\.min\(\d+, Math\.floor\(lat \+ (\d+)\))Math\.min\((\d+)/],
+    CAR,  /(?=Math\.min\(\d+, Math\.floor\(net\(lat\) \+ (\d+)\))Math\.min\((\d+)/],
 
   ['la force du plus faible carré',
     GLSL, /mix\(([\d.]+), 1\.0, over\) \* uTache/,
