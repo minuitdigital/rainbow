@@ -1,5 +1,5 @@
 # L'étude des villes : la part des heures de porte ouverte où la météo,
-# sur dix ans, permet un arc. À part : ni le robot ni la page ne l'appellent.
+# de 2017 à 2025, permet un arc. À part : ni le robot ni la page ne l'appellent.
 #
 #     python build/etude_villes.py SORTIE.json
 #
@@ -24,19 +24,23 @@ import numpy as np
 from make_weather import sun_elevation
 
 API = "https://archive-api.open-meteo.com/v1/archive"
-ANS = range(2016, 2026)
+# Pas 2016 : l'archive y vient d'ERA5 (25 km), et de l'ECMWF IFS (9 km) ensuite.
+ANS = range(2017, 2026)
 VARS = ("precipitation", "snowfall", "direct_normal_irradiance")
 SOLEIL_MAX, EAU_MIN, DNI_MIN = 42.0, 0.2, 120.0
 
 # Coût lu dans l'en-tête X-RateLimit-Cost : 3 variables sur 10, par tranche
-# de 14 jours ; puis deux petits appels pour les cases.
-COUT = 3655 / 14 * 3 / 10 + 2
+# de 14 jours ; puis un petit appel pour la case.
+COUT = (len(ANS) * 365.25 + 2) / 14 * 3 / 10 + 1
 # La moitié du plafond du jour : un relevé à la main (4 050) passe encore.
 COUT_MAX = 5000
-PAUSE_S = 10            # 600 appels par minute au plus
+CADENCE_S = 9           # une ville toutes les 9 s : moins de 600 appels par minute
 
-# Les trois premières sont les contrôles, en jours par an (POUR-ORCA §17 B).
-CONTROLE = {"Paris": 67.0, "Quito": 220.2, "Le Caire": 9.0}
+# Les trois premières sont les contrôles, en jours par an, sur la période du
+# §17 B de POUR-ORCA. Quito : le §17 B donne 220,2 ; 227,6 accepté par
+# l'auteur le 29/12/2026 (l'écart est tout entier en février et mars).
+ANS_CONTROLE = range(2016, 2026)
+CONTROLE = {"Paris": 67.0, "Quito": 227.6, "Le Caire": 9.0}
 ECART_MAX = 1.0
 
 VILLES = [
@@ -100,7 +104,7 @@ def case(lat, lon, model, jour):
             "altitude_m": d["elevation"]}
 
 
-def compte(lat, lon, hourly):
+def compte(lat, lon, hourly, ans=ANS):
     """Applique la règle. `hourly` : les listes de l'API, heures UTC."""
     pluie, neige, dni = (np.array(hourly[v], dtype=float) for v in VARS)
     # Arrondi : 0,3 - 0,1 doit atteindre 0,2.
@@ -118,7 +122,7 @@ def compte(lat, lon, hourly):
     jour = np.array([m.toordinal() for m in local])
 
     porte = ((soleil > 0) & (soleil <= SOLEIL_MAX)
-             & (an >= ANS[0]) & (an <= ANS[-1]))
+             & (an >= ans[0]) & (an <= ans[-1]))
     trou = porte & np.isnan(eau + avant + dni)
     porte &= ~trou
     oui = porte & (np.fmax(eau, avant) >= EAU_MIN) & (dni >= DNI_MIN)
@@ -144,9 +148,9 @@ def compte(lat, lon, hourly):
         "heures_porte_par_heure_solaire":
             [int(porte[heure == h].sum()) for h in range(24)],
         "pic": {"mois": -pic[1], "valeur": pic[0]},
-        "jours_par_an": round(jours(porte) / len(ANS), 1),
-        "jours_par_mois": [round(jours(mois == m) / len(ANS), 1) for m in m12],
-        "jours_de_chaque_annee": {str(a): jours(an == a) for a in ANS},
+        "jours_par_an": round(jours(porte) / len(ans), 1),
+        "jours_par_mois": [round(jours(mois == m) / len(ans), 1) for m in m12],
+        "jours_de_chaque_annee": {str(a): jours(an == a) for a in ans},
     }
 
 
@@ -184,21 +188,25 @@ def main():
         print(f"Trop pour un passage : {len(reste)} villes, relancer demain.")
 
     for nom, lat, lon, climat in reste:
+        debut = time.monotonic()
         # Un jour de marge de chaque côté : l'heure solaire déborde de l'UTC.
+        ans = ANS_CONTROLE if nom in CONTROLE else ANS
         d = ask(latitude=lat, longitude=lon, hourly=",".join(VARS),
-                start_date=f"{ANS[0] - 1}-12-31",
+                start_date=f"{ans[0] - 1}-12-31",
                 end_date=f"{ANS[-1] + 1}-01-01", timezone="UTC")
         r = compte(lat, lon, d["hourly"])
         fait[nom] = {"ville": nom, "lat": lat, "lon": lon, "climat": climat, **r,
-                     "case_2016": case(lat, lon, "era5", "2016-06-01"),
-                     "case_depuis_2017": case(lat, lon, "ecmwf_ifs", "2020-06-01")}
+                     "case": case(lat, lon, "ecmwf_ifs", "2020-06-01")}
         print(f"  {nom:26} {r['moyenne']:5} %   pic {r['pic']['valeur']:5} % "
               f"(mois {r['pic']['mois']:2})   {r['jours_par_an']:5} j/an", flush=True)
 
-        if nom in CONTROLE and abs(r["jours_par_an"] - CONTROLE[nom]) > ECART_MAX:
-            sys.exit(f"CONTRÔLE MANQUÉ : {nom}, {r['jours_par_an']} jours par an "
-                     f"pour {CONTROLE[nom]} attendus. Rien d'écrit pour cette "
-                     "ville, arrêt.")
+        if nom in CONTROLE:
+            j = compte(lat, lon, d["hourly"], ANS_CONTROLE)["jours_par_an"]
+            print(f"    contrôle {ANS_CONTROLE[0]}-{ANS_CONTROLE[-1]} : {j} jours "
+                  f"par an, {CONTROLE[nom]} attendus", flush=True)
+            if abs(j - CONTROLE[nom]) > ECART_MAX:
+                sys.exit(f"CONTRÔLE MANQUÉ : {nom}. Rien d'écrit pour cette "
+                         "ville, arrêt.")
 
         sortie.write_text(json.dumps({
             "regle": "part des heures de porte ouverte (0° < soleil <= 42°, au "
@@ -210,11 +218,11 @@ def main():
             "ordre": "mois de janvier à décembre ; heure solaire moyenne du lieu, "
                      "0 = de 0 h à 1 h",
             "periode": f"{ANS[0]}-{ANS[-1]}",
-            "source": "Open-Meteo.com, archive-api, CC-BY 4.0 : ERA5 en 2016, "
-                      "ECMWF IFS à partir de 2017",
+            "source": "Open-Meteo.com, archive-api, CC-BY 4.0 ; modèle "
+                      "ECMWF IFS, maille d'environ 9 km",
             "villes": [fait[v[0]] for v in VILLES if v[0] in fait],
         }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        time.sleep(PAUSE_S)
+        time.sleep(max(0, CADENCE_S - (time.monotonic() - debut)))
 
 
 if __name__ == "__main__":
