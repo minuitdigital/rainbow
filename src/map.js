@@ -8,7 +8,7 @@
 
 import { view, scale, detail, couloir, coastWidth } from './view.js';
 import { VERTEX, FRAGMENT } from './shader.js';
-import { shown } from './carres.js';
+import { shown, tailleOf } from './carres.js';
 
 let gl = null;
 const U = {};
@@ -48,7 +48,7 @@ const UNIFORMS = ['uRes', 'uScale', 'uOx', 'uRot', 'uDecl', 'uSublon',
                   'uDetail', 'uSeuil', 'uFranges',
                   'uSat', 'uTache', 'uGrey', 'uPorte', 'uCouloir', 'uBornes', 'uSea', 'uLand',
                   'uOff', 'uField', 'uCar',
-                  'uPass', 'uPixN', 'uPix', 'uPal', 'uCoast'];
+                  'uPass', 'uPixN', 'uPix', 'uPal', 'uCoast', 'uCerne'];
 
 /**
  * Textures BLANCHES 1×1 d'attente, liées dès le départ : sans elles, écran
@@ -191,19 +191,25 @@ export function initMap(canvas, onReady, note = () => {}) {
 function initSquares() {
   gl.activeTexture(gl.TEXTURE0 + 3);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, 360, 180);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, 360, 180);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   uploadSquares();
 }
 
+const texels = new Uint8Array(2 * shown.length);      // le chiffre, la taille
+
 /** À chaque fois que `compose` (carres.js) a changé quelque chose. */
 export function uploadSquares() {
+  for (let i = 0; i < shown.length; i++) {
+    texels[2 * i] = shown[i];
+    texels[2 * i + 1] = tailleOf(i);
+  }
   gl.activeTexture(gl.TEXTURE0 + 3);
   // Pas de retournement : la grille est rangée sud en premier.
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 360, 180, gl.RED, gl.UNSIGNED_BYTE, shown);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 360, 180, gl.RG, gl.UNSIGNED_BYTE, texels);
 }
 
 /** `sun` : celui de l'heure de la carte (`sunOf`, carres.js). */
@@ -300,6 +306,8 @@ function draw(canvas, sun, off) {
   gl.uniform1f(U.uPal, view.pal);
   // COTES dans le shader : la même épaisseur que l'encre, en pixels du calque.
   gl.uniform1f(U.uCoast, view.coasts === 'shader' ? coastWidth() * canvas.width / view.W : 0);
+
+  gl.uniform1f(U.uCerne, 1.5 * canvas.width / view.W);
 
   if (view.pix > 1) drawPixels(canvas, off);          // PIXEL
   else gl.uniform1i(U.uPass, 0);

@@ -691,7 +691,7 @@ html.formule canvas { filter: grayscale(1); }
 .fecran { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
 .fbox { width: 72%; background: #ebedf0; }
 .fbox .head { background: #fff; }
-.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: 22px; letter-spacing: 0;
+.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: min(22px, 1.6vw); letter-spacing: 0;
       line-height: 1.9; white-space: nowrap; -webkit-text-stroke: .4px currentColor; }
 .fx .t { padding: 1px 6px; }
 .fx .op { color: var(--ink-soft); }
@@ -701,9 +701,8 @@ html.formule canvas { filter: grayscale(1); }
 .flegende b { font-weight: normal; color: var(--ink); padding: 0 4px; align-self: flex-start; }
 .fecran .rouge { background: #ff5a4e; } .fecran .orange { background: #ff9f1c; }
 .fecran .jaune { background: #ffd60a; } .fecran .vert { background: #2ec27e; }
-.fecran .bleu { background: #5b8cff; } .fecran .violet { background: #a46bf0; }
 @media (max-width: 900px) {
-  .fbox { width: 92%; } .fx { font-size: 3.4vw; } .flegende { grid-template-columns: repeat(2, 1fr); }
+  .fbox { width: 92%; } .fx { font-size: 16px; white-space: normal; text-align: center; } .flegende { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* Le poème, par-dessus la carte. Il ne prend pas la main. */

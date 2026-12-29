@@ -41,8 +41,7 @@ export const view = {
   /**
    * LA CROYANCE. MÉTÉO, LÉGENDES, CHANCE : chacun de 0 à 100, seul. Il
    * multiplie sa proposition ; la plus forte gagne (carres.js). MÉTÉO seule à
-   * l'arrivée : ce que valent une légende et la chance n'est pas défini
-   * (POUR-ORCA §26 E).
+   * l'arrivée (DECISIONS §30).
    */
   belief: { m: 100, l: 0, c: 0 },
 
@@ -75,6 +74,8 @@ export const view = {
    *    sens   SENSIBILITÉ : 1 = la porte entière, 0 = le couloir le plus serré
    *    milieu butee   ce couloir serré : milieu ± butee, en degrés de soleil
    *    trait90   la note météo qui vaut 90 (provisoire, ALGORITHME §13)
+   *    portee    où s'éteint la tache d'une légende, en degrés depuis le lieu
+   *    hasard    part des carrés de 1° (à l'équateur) que tire CHANCE à 100
    *    division  secondes d'arrêt pour diviser les carrés jusqu'à 1°
    *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
@@ -82,7 +83,8 @@ export const view = {
    */
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
           sea: 1, land: 1, seuil: 0, franges: 0, dot: 0,
-          sens: 1, milieu: 15, butee: 5, trait90: 0.301, division: 10 },
+          sens: 1, milieu: 15, butee: 5, trait90: 0.301,
+          portee: 1.5, hasard: 0.0044, division: 10 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',
@@ -154,12 +156,12 @@ export const rig = () => RIGS[view.rig] || RIGS.laptop;
 export const r12 = {
   trait: 9,        // ARC-EN-CIEL : épaisseur du trait, px d'écran
   tour: 360,       // un tour des six couleurs tous les … px dessinés
-  cadence: 1.9,    // grains par seconde et par haut lieu
+  cadence: 1.9,    // grains par seconde et par lieu de croyance
   vie: 1.6,        // s, durée de vie moyenne d'un grain
   taille: 5.5,     // px, côté d'un grain (ICÔNES au réglage d'usine)
   vitesse: 4,      // px/s au départ
-  portee: 1.6,     // près d'un haut lieu : jusqu'à … × son rayon
-  nom: 28,         // px, le nom d'un haut lieu (frappe)
+  portee: 1.6,     // près d'un lieu de croyance : jusqu'à … × la portée d'une légende
+  nom: 28,         // px, le nom d'un lieu de croyance (frappe)
   frappe: 22,      // lettres par seconde ; l'effacement va 4 fois plus vite
   anneaux: 0.7,    // anneaux par seconde : 0,3 + p × ceci
   rayon: 55,       // px, rayon final d'un anneau
@@ -414,9 +416,6 @@ export const simDate = () => dateAt(elapsedHours());
  * ne laisse que deux décimales et le champ se casse en blocs.
  */
 export const driftAt = k => (k * 0.03) % 512;
-
-/** La chance dérive plus lentement que la météo : sinon on croirait à une cause. */
-export const driftChanceAt = k => (k * 0.011) % 512;
 
 // ---------------------------------------------------- OÙ L'ON EN EST
 

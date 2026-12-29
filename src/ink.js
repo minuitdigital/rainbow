@@ -339,7 +339,7 @@ function drawGrains(l, X, Y, now) {
 }
 
 // PRÈS D'UN HAUT LIEU (POUR-ORCA §9). Le plus proche du piéton, à moins de
-// `r12.portee` fois son rayon, dit son nom, sa phrase et sa source (la frappe) ;
+// `r12.portee` fois la portée d'une légende, dit son nom, sa phrase et sa source (la frappe) ;
 // il émet des anneaux à six bandes.
 const halos = [];              // { l, b } : le lieu, la naissance en s
 let haloWait = 0;
@@ -347,13 +347,14 @@ let haloWait = 0;
 /** Vrai tant qu'un anneau grandit : la boucle doit tourner. */
 export const halosLive = () => halos.length > 0;
 
-/** Le haut lieu le plus proche du piéton et sa proximité, de 1 au centre à 0.
- *  Des cordes et non des angles, comme `legendAtVec` (sky.js). */
+/** Le lieu de croyance le plus proche du piéton et sa proximité, de 1 au centre à 0.
+ *  Des cordes et non des angles : l'écart est sous le pixel. */
 function nearest() {
   const g = centreVec();
+  const far = r12.portee * view.look.portee * DEG;
   let best = null, bp = 0;
   for (const l of LEGEND_POINTS) {
-    const p = 1 - Math.hypot(g[0] - l.v[0], g[1] - l.v[1], g[2] - l.v[2]) / (r12.portee * Math.sqrt(l.q));
+    const p = 1 - Math.hypot(g[0] - l.v[0], g[1] - l.v[1], g[2] - l.v[2]) / far;
     if (p > bp) { bp = p; best = l; }
   }
   return [best, bp];

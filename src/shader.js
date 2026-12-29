@@ -38,7 +38,9 @@ uniform sampler2D uPix;
 uniform float uPal;                    // PALETTE : teintes par tour, 0 = continue
 uniform float uCoast;                  // COTES : epaisseur en pixels du calque, 0 = rien
 uniform sampler2D uField;
-uniform sampler2D uCar;                // 360 x 180 carres de 1 degre, 0 a 100, ligne 0 au sud
+uniform sampler2D uCar;                // 360 x 180 carres de 1 degre, ligne 0 au sud :
+                                       // r = chiffre, 0 a 100 ; g = taille du carre affiche
+uniform float uCerne;                  // le trait noir des 90 et plus, en pixels du calque
 out vec4 fragColor;
 
 const float A1 = 1.340264, A2 = -0.081106, A3 = 0.000893, A4 = 0.003796;
@@ -53,6 +55,15 @@ const vec3 SEA_LIGHT  = vec3(0.948, 0.954, 0.964);
 const vec3 SEA_DEEP   = vec3(0.792, 0.806, 0.830);
 const vec3 LAND_LIGHT = vec3(0.995, 0.996, 1.000);
 const vec3 LAND_DEEP  = vec3(0.655, 0.667, 0.688);
+
+// MIROIR de caseAt (src/carres.js) : la case sous le point, sans filtre.
+// x = le chiffre, de 0 a 1 ; y = la taille du carre, en degres.
+vec2 carre(float lon, float lat){
+  ivec2 cell = ivec2(clamp(int(floor(lon + 180.0)), 0, 359),
+                     clamp(int(floor(lat + 90.0)), 0, 179));
+  vec2 c = floor(texelFetch(uCar, cell, 0).rg * 255.0 + 0.5);
+  return vec2(c.x / 100.0, c.y);
+}
 
 float fyf (float t){ float a=t*t, b=a*a*a; return t*(A1 + A2*a + b*(A3 + A4*a)); }
 float fypf(float t){ float a=t*t, b=a*a*a; return A1 + 3.0*A2*a + b*(7.0*A3 + 9.0*A4*a); }
@@ -133,10 +144,7 @@ void main(){
     hue = px.rgb;
     field = px.a;
   } else if((uOff & 2) == 0 && uGrey < 0.5){     // tache coupee, ou COULEUR sur -
-    // MIROIR de caseAt (src/carres.js) : la case sous le point, sans filtre.
-    ivec2 cell = ivec2(clamp(int(floor(lon + 180.0)), 0, 359),
-                       clamp(int(floor(lat + 90.0)), 0, 179));
-    float t = floor(texelFetch(uCar, cell, 0).r * 255.0 + 0.5) / 100.0;
+    float t = carre(lon, lat).x;
 
     // Une valeur, une couleur : ni bruit ni grain. Le plus faible carre part
     // de 0,30 de force, sinon il serait blanc. MIROIR de peint (src/panel.js).
@@ -161,6 +169,22 @@ void main(){
 
   // Multiplication : sur le papier, les taches teintent au lieu d'eclairer.
   vec3 col = ground * mix(vec3(1.0), hue, field);
+
+  // ====================================================== LE CERNE
+  // Un carre a 90 ou plus est cerne de noir, a toutes les tailles. Distance au
+  // bord en pixels = ecart en degres divise par le gradient a l'ecran ; le trait
+  // reste dedans et laisse au moins la moitie du carre a la couleur.
+  if((uOff & 2) == 0 && uGrey < 0.5){
+    vec2 c = carre(lon, lat);
+    if(c.x > 0.895 && c.x >= uSeuil){
+      vec2 a = mod(vec2(lon + 180.0, lat + 90.0), c.y);
+      vec2 pp = max(vec2(length(du) * 360.0, length(dv) * 180.0), 1e-6);
+      vec2 e = min(a, c.y - a) / pp;
+      float w = min(uCerne, 0.25 * c.y / max(pp.x, pp.y));
+      float line = clamp(w + 0.5 - min(e.x, e.y), 0.0, 1.0) * min(w, 1.0);
+      col = mix(col, vec3(0.051, 0.063, 0.082), line);
+    }
+  }
 
   // ====================================================== LES COTES
   // L'iso-ligne 0,5 du relief : distance en pixels = ecart a 0,5 divise

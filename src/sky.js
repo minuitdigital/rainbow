@@ -7,7 +7,7 @@
 // =========================================================================
 
 import { DEG, RAD, wrap180, geoVec } from './projection.js';
-import { LEGENDS, LEGEND_FLOOR } from './legends.js';
+import { LEGENDS } from './legends.js';
 
 /** Au-delà, le centre de l'arc passe sous l'horizon. */
 export const SUN_MAX = 42;
@@ -123,61 +123,67 @@ export function meteoAt(lon, lat, sun, drift) {
 }
 
 // ============================================================ LA LÉGENDE
-// Des cordes et non des angles : l'écart est sous le pixel, et on évite
-// un arc-cosinus par point.
+// La même règle pour tous les lieux : ni force ni rayon propres (DECISIONS §30).
 
-const LEG = LEGENDS.map(l => {
-  const v = geoVec(l.lon, l.lat);
-  const chord = l.r * DEG;                    // approximation corde ≈ angle
-  return { v, q: chord * chord, f: l.f, nom: l.nom, dit: l.dit,
-           src: l.src || null, lon: l.lon, lat: l.lat };
-});
+export const LEGEND_POINTS = LEGENDS.map(l => ({
+  v: geoVec(l.lon, l.lat), nom: l.nom, dit: l.dit, src: l.src || null, lon: l.lon, lat: l.lat }));
 
-export const LEGEND_POINTS = LEG;
-
-/** Ce que vaut un haut lieu en `g` (vecteur unitaire). */
-function pull(l, g) {
-  const dx = g[0] - l.v[0], dy = g[1] - l.v[1], dz = g[2] - l.v[2];
-  return l.f * Math.exp(-(dx*dx + dy*dy + dz*dz) / l.q);
-}
+/** L'écart d'un point à un lieu, en degrés ; `dlon` et `dlat` : leurs différences. */
+const ecart = (l, dlon, dlat) => Math.hypot(dlat, dlon * Math.cos(l.lat * DEG));
 
 /**
- * La force du haut lieu le plus fort : un maximum, pas une somme. 0 loin de
- * tous : un plancher partout allumerait la porte entière (« une légende
- * ajoute une zone », DECISIONS §26).
+ * Ce que vaut la légende dans chaque carré de 1°, de 0 à 1 : 1 dans celui du
+ * lieu, puis de moins en moins jusqu'à `portee` degrés. Le plus fort gagne.
  */
-export function legendAt(lon, lat) {
-  const g = geoVec(lon, lat);
-  let v = 0;
-  for (const l of LEG) {
-    const e = pull(l, g);
-    if (e > LEGEND_FLOOR && e > v) v = e;
+export function legendSquares(portee) {
+  const out = new Float32Array(360 * 180), n = Math.ceil(portee);
+  for (const l of LEGEND_POINTS) {
+    const x0 = Math.floor(l.lon + 180), y0 = Math.floor(l.lat + 90);
+    const m = Math.min(179, Math.ceil(portee / Math.cos(l.lat * DEG)));
+    for (let y = Math.max(0, y0 - n); y <= Math.min(179, y0 + n); y++)
+      for (let x = x0 - m; x <= x0 + m; x++) {
+        const v = x === x0 && y === y0 ? 1
+                : 1 - ecart(l, x - 179.5 - l.lon, y - 89.5 - l.lat) / portee;
+        const i = y * 360 + (x + 360) % 360;
+        if (v > out[i]) out[i] = v;
+      }
   }
-  return v > 1 ? 1 : v;
+  return out;
 }
 
-/** Le haut lieu dont on est le plus proche, s'il compte encore ici. */
-export function nearestLegend(lon, lat) {
-  const g = geoVec(lon, lat);
-  let best = null, bv = LEGEND_FLOOR;
-  for (const l of LEG) {
-    const e = pull(l, g);
-    if (e > bv) { bv = e; best = l; }
+/** Le lieu de croyance le plus proche, à moins de `portee` degrés ; sinon null. */
+export function nearestLegend(lon, lat, portee) {
+  let best = null, bd = portee;
+  for (const l of LEGEND_POINTS) {
+    const d = ecart(l, wrap180(lon - l.lon), lat - l.lat);
+    if (d < bd) { bd = d; best = l; }
   }
   return best;
 }
 
 // ============================================================= LA CHANCE
-// Un champ plus lent que la météo, sans rapport avec elle, seuillé serré :
-// des poches, pas un voile.
+// Des carrés de 1° tirés au hasard, d'autres à chaque heure (DECISIONS §30).
 
-const CHANCE_FREQ = 0.62;                     // ~2 850 km de motif
+/** Un tirage de 0 à 1, en entiers : le même partout. */
+function hasard(a) {
+  a = Math.imul(a ^ (a >>> 16), 0x45d9f3b);
+  a = Math.imul(a ^ (a >>> 16), 0x45d9f3b);
+  return ((a ^ (a >>> 16)) >>> 0) / 4294967296;
+}
 
-export function chanceAt(lon, lat, driftC) {
-  const p = lat * DEG, lo = lon * DEG, cl = Math.cos(p);
-  const f = FIELD_FREQ * CHANCE_FREQ;
-  const raw = fbm(cl * Math.cos(lo) * f + driftC + 41,
-                  cl * Math.sin(lo) * f + 17,
-                  Math.sin(p) * f + 7);
-  return smooth01(raw, 0.46, 0.76);
+/** Le jour de la planche-croyance : ce jour-là, les mêmes tirages qu'elle. */
+const K_PLANCHE = Date.UTC(2026, 11, 28) / 3600000;
+
+/**
+ * CHANCE dans le carré de 1° n° i, à l'heure k, bouton à `c` (0 à 100) : 0, ou
+ * un chiffre de 0 à 1 à multiplier par le bouton. `part` : la part des carrés
+ * tirés à l'équateur, bouton à 100. Monter le bouton ajoute des carrés sans
+ * déplacer les autres ; un carré tiré dit au moins 1.
+ */
+export function chanceAt(i, k, c, part) {
+  const d = k - K_PLANCHE, jour = Math.floor(d / 24);
+  const g = i * 24 + d - jour * 24 + jour * 1555200 | 0;      // 64 800 carrés × 24 h
+  if (hasard(g) >= part * Math.cos((Math.floor(i / 360) - 89.5) * DEG) * c / 100) return 0;
+  const u = hasard(g ^ 0x9e3779b9);
+  return Math.max(u * u, 1 / c);
 }

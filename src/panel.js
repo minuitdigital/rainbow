@@ -148,6 +148,13 @@ const KNOBS = {
   's-trait90':  { fmt: t => tween(0.001, 1.001, t).toFixed(3),
                   apply: t => { view.look.trait90 = tween(0.001, 1.001, t); repaint(); } },
 
+  // LÉGENDES : où s'éteint la tache d'un lieu. CHANCE : le nombre des carrés.
+  's-portee':   { fmt: t => tween(0.5, 5.5, t).toFixed(1).replace('.', ',') + '°',
+                  apply: t => { view.look.portee = tween(0.5, 5.5, t); repaint(); } },
+
+  's-hasard':   { fmt: t => tween(0, 0.01, t).toFixed(4).replace('.', ','),
+                  apply: t => { view.look.hasard = tween(0, 0.01, t); repaint(); } },
+
   // La division des carrés à l'arrêt, du premier au dernier.
   's-division': { fmt: t => (t * 20).toFixed(1) + ' s',
                   apply: t => { view.look.division = t * 20; restart(); repaint(); } },
@@ -469,8 +476,8 @@ const NOTES = {
   ink: {
     nom: 'encre',
     quoi: 'Le calque en deux dimensions posé par-dessus la carte : les traits '
-        + 'de côte, les villes, les étiquettes d’arc, les hauts lieux et le '
-        + 'piéton du réticule.',
+        + 'de côte, les villes, les étiquettes d’arc, les lieux de croyance et '
+        + 'le piéton du réticule.',
     pourquoi: 'C’est le poste le plus lourd du logiciel au monde entier, parce '
         + 'qu’il reparcourt les sommets des côtes à chaque image. Il BAISSE '
         + 'quand on zoome : moins de côtes tiennent à l’écran. Si tu vois un '
@@ -488,22 +495,15 @@ const NOTES = {
   },
   formule: {
     nom: 'la formule de la présence',
-    quoi: 'La présence est le chiffre que la carte peint — 0 à 1. Voici '
+    quoi: 'La présence est le chiffre que la carte peint, de 1 à 100. Voici '
         + 'd’où il vient.',
-    pre: 'Arc-en-ciel = soleil × (météo + légende)\n'
-       + '            + chance × ici × max(soleil, fuite)',
+    pre: 'Arc-en-ciel = soleil × le plus fort de (météo, légende, chance)',
     defs: [
-      ['Arc-en-ciel', 'la présence, ce que la carte colore, de 0 à 1'],
-      ['soleil',   'ouvert de 0° à 42°'],
-      ['météo',    'pluie du voisinage × trouée'],
-      ['légende',  'le haut lieu le plus proche'],
-      ['chance',   'un bruit lent, seuillé en poches'],
-      ['ici',      'la flaque : décroît en s’éloignant du piéton'],
-      ['fuite',    'ce que la porte laisse passer la nuit']
-    ],
-    pourquoi: 'Les boutons MÉTÉO, LÉGENDES et CHANCE règlent combien compte '
-            + 'chaque mot. Vers –, le mot compte moins ; vers +, il compte plus. '
-            + 'CHANCE règle aussi la fuite.'
+      ['soleil',   'entre l’horizon et 42°'],
+      ['météo',    'pluie et rayon de soleil'],
+      ['légende',  'lieu de croyance'],
+      ['chance',   'hasard']
+    ]
   },
 
   px: {
@@ -822,8 +822,8 @@ function drawHeliodon() {
 }
 
 // ------------------------------------------------------------- la présence
-// Les vingt-quatre dernières heures du carré sous le piéton. La plus forte des
-// trois gagne : la courbe a sa couleur.
+// Les vingt-quatre dernières heures du carré sous le piéton : les trois raisons
+// d'y croire, et la plus forte.
 
 function drawPresence() {
   const fitted = fitPlot(byId('p-idx'));
@@ -842,15 +842,20 @@ function drawPresence() {
   const now = past[past.length - 1].t;
   const X = s => plotW * posOf(now - s.t);
 
-  // Boutons appliqués ici, pas à l'échantillonnage.
-  const wins = past.map(plusFort), base = wins.map(p => p.v);
+  // Boutons appliqués ici, pas à l'échantillonnage. Les trois partent de zéro,
+  // la plus faible par-dessus : aucune ne cache les autres.
+  const base = past.map(s => plusFort(s).v);
   const ink3 = { m: cssOf('--meteo'), l: cssOf('--legende'), c: cssOf('--chance') };
   for (let i = 1; i < past.length; i++) {
-    const x = X(past[i - 1]);
-    g.fillStyle = ink3[wins[i].qui];
-    g.fillRect(x, yOf(base[i]), X(past[i]) - x + 0.5, BOT - yOf(base[i]));
+    const x = X(past[i - 1]), l = X(past[i]) - x + 0.5;
+    const trois = ['m', 'l', 'c'].map(q => [Math.min(1, past[i][q] * view.belief[q] / 100), q]);
+    for (const [v, q] of trois.sort((p, r) => r[0] - p[0])) {
+      g.fillStyle = ink3[q];
+      g.fillRect(x, yOf(v), l, BOT - yOf(v));
+    }
   }
 
+  // Le trait d'encre : la plus forte, celle que la carte montre.
   g.beginPath();
   past.forEach((s, i) => {
     const x = X(s), y = yOf(Math.min(1, base[i]));
@@ -871,14 +876,14 @@ function drawPresence() {
   }
   for (const i of peaks.slice(-2)) {
     const v = Math.min(1, base[i]);
-    peakTag(g, X(past[i]), Math.max(0, yOf(v) - 16), v.toFixed(2), yOf(v), plotW);
+    peakTag(g, X(past[i]), Math.max(0, yOf(v) - 16), String(Math.round(v * 100)), yOf(v), plotW);
   }
 
   g.font = '9px ' + cssOf('--mono');
   g.fillStyle = cssOf('--ink-faint');
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  for (const [v, t] of [[1, '1.0'], [0.5, '0.5'], [0, '0']]) g.fillText(t, plotW + 4, yOf(v));
+  for (const [v, t] of [[1, '100'], [0.5, '50'], [0, '0']]) g.fillText(t, plotW + 4, yOf(v));
 
   g.textAlign = 'center';
   g.textBaseline = 'top';
@@ -894,7 +899,7 @@ function drawPresence() {
   g.fillText('maintenant', plotW, BOT + 4);
 
   const end = Math.min(1, base[base.length - 1]);
-  nowTag(g, w, yOf(end), end.toFixed(2));
+  nowTag(g, w, yOf(end), String(Math.round(end * 100)));
 }
 
 // ============================================================== LES PASTILLES
@@ -925,13 +930,13 @@ const INFO_SVG =
       ' stroke-linecap="round"/>' +
   '</svg>';
 
-const FLOOR_SAID = 'Partout on y croit un peu — c’est le plancher.';
+const LOIN = 'Aucun lieu de croyance ici.';
 
-/** Le haut lieu dont la bulle parle. Null quand elle est fermée. */
+/** Le lieu de croyance dont la bulle parle. Null quand elle est fermée. */
 let shown = null;
 
 /**
- * Le dernier haut lieu écrit. Ne réécrire qu'au changement de lieu :
+ * Le dernier lieu de croyance écrit. Ne réécrire qu'au changement de lieu :
  * refabriqué à chaque image, le bouton deviendrait incliquable.
  */
 let saidFor;
@@ -941,7 +946,7 @@ function showSaid(leg) {
   saidFor = leg;
 
   const p = byId('said');
-  p.textContent = leg ? leg.dit : FLOOR_SAID;
+  p.textContent = leg ? leg.dit : LOIN;
   if (!leg) return;
 
   const b = document.createElement('button');
@@ -1067,10 +1072,10 @@ export function ledLevel() {
   return top > 0 ? Math.min(1, peint(hereIdx) / top) : 0;
 }
 
-// TÉLÉPORTATION. Un haut lieu, au hasard — jamais celui où l'on est déjà.
+// TÉLÉPORTATION. Un lieu de croyance, au hasard — jamais celui où l'on est déjà.
 function teleportation() {
   const [lon, lat] = centre();
-  const here = nearestLegend(lon, lat);
+  const here = nearestLegend(lon, lat, view.look.portee);
   const pool = LEGEND_POINTS.filter(l => l !== here);
   const l = pool[Math.floor(Math.random() * pool.length)];
   // Pendant un dessin, le trait se coupe et reprend à l'arrivée.
@@ -1260,9 +1265,9 @@ export function refreshPanel(sun, c, now) {
   byId('h-sun').textContent = last.h.toFixed(1) + '° · ' +
     (open ? 'ouverte' + reste : last.h <= 0 ? 'nuit' : 'trop haut');
 
-  byId('h-idx').textContent = hereIdx.toFixed(2);
+  byId('h-idx').textContent = Math.round(hereIdx * 100) + ' %';
 
-  const near = nearestLegend(lon, lat);
+  const near = nearestLegend(lon, lat, view.look.portee);
   showSaid(near);
   const kids = byId('chips').children;
   for (let i = 0; i < kids.length; i++)
@@ -1473,7 +1478,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
   addEventListener('keydown', e => { if (e.key === 'Escape' && noted) closeNote(); });
 
   // La feuille de provenance : clic hors du cadre ou Échap. Ici et non dans
-  // chrome.js : c'est le panneau qui sait quel haut lieu est au réticule.
+  // chrome.js : c'est le panneau qui sait quel lieu de croyance est au réticule.
   const sheet = byId('src-sheet');
   byId('src-close').addEventListener('click', closeSrc);
   sheet.addEventListener('click', e => { if (e.target === sheet) closeSrc(); });

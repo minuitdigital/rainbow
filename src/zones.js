@@ -57,7 +57,8 @@ function phraseFor(p, e, seed) {
   if (e.acc < 0.34) return pick('nul', seed);
 
   if (e.qui === 'l') {
-    const L = nearestLegend(p.lon, p.lat);
+    // Un carré de 4° porte une légende de n'importe lequel de ses carrés de 1°.
+    const L = nearestLegend(p.lon, p.lat, view.look.portee + 3);
     if (L) return L.dit;
   }
   if (e.qui === 'c') return pick('chance', seed);

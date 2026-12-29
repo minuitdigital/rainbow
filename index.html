@@ -225,7 +225,7 @@
             <label for="s-sens">Sensibilité</label>
             <input id="s-sens" type="range" min="0" max="100" value="100"><output id="o-sens">&#8212;</output>
           </div>
-          <!-- Taille des icônes : hauts lieux, repères, piéton et son point. -->
+          <!-- Taille des icônes : lieux de croyance, repères, piéton et son point. -->
           <div class="dial">
             <label for="s-icon">Icônes</label>
             <input id="s-icon" type="range" min="0" max="100" value="58"><output id="o-icon">&#8212;</output>
@@ -307,6 +307,14 @@
             <div class="dial">
               <label for="s-butee">couloir, but&#233;e</label>
               <input id="s-butee" type="range" min="0" max="100" value="40"><output id="o-butee">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-portee">l&#233;gende, port&#233;e</label>
+              <input id="s-portee" type="range" min="0" max="100" value="20"><output id="o-portee">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-hasard">chance, nombre</label>
+              <input id="s-hasard" type="range" min="0" max="100" value="44"><output id="o-hasard">&#8212;</output>
             </div>
             <div class="dial">
               <label for="s-division">division</label>
@@ -619,18 +627,15 @@
      Un clic le ferme. -->
 <div class="fecran" id="formule-ecran" hidden>
   <div class="box fbox">
-    <div class="head"><span>formule</span><em>présence, de 0 à 1</em></div>
+    <div class="head"><span>formule</span><em>présence, de 1 à 100</em></div>
     <div class="fx">
-      <div>Arc-en-ciel <span class="op">=</span> <span class="t rouge">soleil</span><span class="op"> × (</span><span class="t orange">météo</span> <span class="op">+</span> <span class="t jaune">légende</span><span class="op">)</span></div>
-      <div><span class="op">+ </span><span class="t vert">chance</span><span class="op"> × </span><span class="t bleu">ici</span><span class="op"> × max(</span><span class="t rouge">soleil</span><span class="op">, </span><span class="t violet">fuite</span><span class="op">)</span></div>
+      <div>Arc-en-ciel <span class="op">=</span> <span class="t rouge">soleil</span> <span class="op">× le plus fort de (</span><span class="t orange">météo</span><span class="op">,</span> <span class="t jaune">légende</span><span class="op">,</span> <span class="t vert">chance</span><span class="op">)</span></div>
     </div>
     <div class="flegende">
       <div><b class="rouge">soleil</b>entre l'horizon et 42°</div>
-      <div><b class="orange">météo</b>la pluie et la trouée</div>
-      <div><b class="jaune">légende</b>le haut lieu le plus proche</div>
-      <div><b class="vert">chance</b>ce que vous portez</div>
-      <div><b class="bleu">ici</b>autour du piéton</div>
-      <div><b class="violet">fuite</b>la chance sans soleil</div>
+      <div><b class="orange">météo</b>pluie et rayon de soleil</div>
+      <div><b class="jaune">légende</b>lieu de croyance</div>
+      <div><b class="vert">chance</b>hasard</div>
     </div>
   </div>
 </div>
@@ -670,62 +675,45 @@
       dans <i>Les Météores</i> (1637).</p>
     <p>Cette seule contrainte dessine un anneau autour de la Terre. Chaque
       lieu le traverse deux fois par jour, à l'aube et au crépuscule.</p>
-    <p>C'est la seule partie exacte du calcul, et aucun bouton ne la change :
-      on ne croit pas en la hauteur du soleil, on la calcule. La pluie et la
-      légende lui sont soumises sans recours. Ce qui est vrai et ce qu'on
-      raconte ont toujours besoin du soleil.</p>
+    <p>C'est la seule partie exacte du calcul : on ne croit pas en la hauteur
+      du soleil, on la calcule. Aucun bouton ne l'ouvre plus grand.
+      <b>SENSIBILITÉ</b> peut seulement la resserrer, autour d'un soleil à 15°.
+      Ce 15° est un choix de la pièce, pas une loi.</p>
+    <p>La pluie, la légende et la chance lui sont soumises sans recours. Ce qui
+      est vrai, ce qu'on raconte et ce qui n'a pas de raison ont toujours besoin
+      du soleil.</p>
 
     <h2>La croyance</h2>
     <p>Trois raisons d'y croire : les trois boutons <b>MÉTÉO</b>,
-      <b>LÉGENDES</b> et <b>CHANCE</b>. Ils sont indépendants. Chacun dit
-      combien vous y croyez, et le logiciel ramène leur somme à 100 %. Tous
-      à zéro, la carte ne montre rien. Au départ : 55 % météo, 20 %
-      légendes, 25 % chance.</p>
+      <b>LÉGENDES</b> et <b>CHANCE</b>. Chacun va de – à +, seul. Tous à –, la
+      carte ne montre rien. Au départ : la météo seule.</p>
     <dl class="terms">
       <dt>météo</dt><dd>la pluie et la trouée : ce qui est vrai</dd>
       <dt>légende</dt><dd>la croyance attachée au lieu : ce qu'on raconte</dd>
-      <dt>chance</dt><dd>ce que vous portez sur vous : ce qui n'a pas de raison</dd>
+      <dt>chance</dt><dd>des carrés au hasard : ce qui n'a pas de raison</dd>
     </dl>
     <p>La formule, celle que montre FORMULE :</p>
-    <pre>Arc-en-ciel = soleil × (météo + légende)
-            + chance × ici × max(soleil, fuite)</pre>
-    <dl class="terms">
-      <dt>Arc-en-ciel</dt><dd>de 0 à 1 : la présence, ce que la carte peint</dd>
-      <dt>soleil</dt><dd>ouvert de 0° à 42°</dd>
-      <dt>météo · légende · chance</dt><dd>la pluie et la trouée, le haut lieu le plus proche, ce que vous portez</dd>
-      <dt>ici</dt><dd>la flaque autour du piéton</dd>
-      <dt>fuite</dt><dd>ce que la porte laisse passer</dd>
-    </dl>
-    <p>Les boutons MÉTÉO, LÉGENDES et CHANCE règlent combien compte chaque mot.
-      Vers –, le mot compte moins ; vers +, il compte plus. CHANCE règle aussi
-      la fuite.</p>
-    <p>Une <b>somme</b> et non un produit : avec un produit, un seul zéro
-      éteindrait tout, et qui ne croirait qu'aux légendes ne verrait rien
-      nulle part.</p>
-    <p>Partout on croit un peu à l'arc-en-ciel : c'est le plancher. Certains
-      lieux beaucoup : ce sont les hauts lieux. Des grains de couleur s'en
-      échappent, et ils disent leur croyance quand on s'approche, avec sa
-      source, ou « sans source ».</p>
+    <pre>Arc-en-ciel = soleil × le plus fort de (météo, légende, chance)</pre>
+    <p>Dans chaque carré, une seule raison parle : la plus forte. Elles ne
+      s'ajoutent pas.</p>
+    <p>Chaque bouton dit jusqu'où sa raison peut monter. LÉGENDES à 70 : un lieu
+      de croyance dit 70 %.</p>
+    <p>Les lieux de croyance sont les endroits où l'on croit beaucoup à
+      l'arc-en-ciel. Un point de couleur les marque, et ils disent leur croyance
+      quand on s'approche, avec sa source, ou « sans source ».</p>
 
-    <h2>Votre chance</h2>
-    <p>La chance n'est pas un endroit du monde : c'est ce que vous portez.
-      Elle vous suit : une flaque centrée sur le piéton, qui s'élargit à
-      mesure que vous y croyez. Loin de vous, elle ne vaut rien.</p>
-    <p>C'est le seul terme qui ne dépend pas tout entier du soleil. Dans la
-      flaque, <b>la porte fuit</b> : un arc peut s'allumer quand le soleil
-      vient de se coucher, ou quand il dépasse 42°. La fuite est la plus
-      forte au bord de la porte et s'éteint 18° plus loin. Plus vous croyez
-      à la chance, plus elle passe. Cet arc n'a aucune raison d'être là, et
-      c'est exactement ce que dit le bouton. Il ne porte pas de durée : ce
-      qui n'a pas de raison n'a pas d'horaire.</p>
-    <p>Ce n'est pas l'arc lunaire. Celui-là existe, pâle, la nuit ; la carte
-      ne le cherche pas.</p>
+    <h2>La chance</h2>
+    <p>La chance n'a pas de raison. Elle pose des carrés au hasard dans la
+      porte, et le chiffre de chacun est tiré au hasard lui aussi. Plus vous y
+      croyez, plus il y en a, et plus ils peuvent monter haut. Ils changent
+      d'heure en heure.</p>
+    <p>Elle reste soumise au soleil, comme tout le reste.</p>
 
     <h2>Le panneau</h2>
     <dl class="terms">
       <dt>position</dt><dd>le piéton, au centre de la carte libre</dd>
       <dt>héliodon</dt><dd>la hauteur du soleil sur les 24 dernières heures, la porte en rouge</dd>
-      <dt>présence</dt><dd>les trois croyances empilées, et leur somme</dd>
+      <dt>présence</dt><dd>les trois raisons d'y croire, et la plus forte</dd>
       <dt>la plaque</dt><dd>les commandes du tableau, posées sur la carte ; à chaque visite, elles repartent de leur position de départ</dd>
     </dl>
     <p>Le panneau prend les couleurs de la formule : soleil rouge, météo
@@ -736,13 +724,18 @@
       donc déplacer le piéton sans perdre l'histoire du lieu.</p>
 
     <h2>Les couleurs</h2>
-    <p>L'irisation ne code aucune valeur. C'est une palette d'interférence,
-      comme un film d'huile sur l'eau, qui ne fait qu'un tour : une couleur n'y
-      revient jamais deux fois. Le bouton <b>IRISATION</b> fait tourner ses
-      couleurs. Ce qui dit la force, c'est l'<b>intensité</b> de la tache, pas
-      sa teinte.</p>
+    <p>La couleur dit le chiffre : une même valeur a la même couleur partout. Le
+      bouton <b>IRISATION</b> fait tourner toute la palette. Un carré cerné de
+      noir vaut 90 ou plus.</p>
     <p>L'interrupteur <b>COULEUR</b> montre ou cache la tache. Sur –, elle
       disparaît : on voit la carte dessous, et le son se tait.</p>
+
+    <h2>Le chiffre</h2>
+    <p>Le chiffre est une chance de trouver un arc, de 1 à 100. La pièce estime,
+      elle ne prédit pas. Un mot l'accompagne, de « À peine… » à « J'en suis
+      sûr ! ». Au-dessus de 90, c'est exceptionnel.</p>
+    <p>La carte est faite de carrés. De loin, un grand carré porte le chiffre de
+      son meilleur endroit. Arrêtez-vous : il se découpe, et montre où.</p>
 
     <h2>Les étiquettes</h2>
     <p>Une tache porte de une à cinq étiquettes. Ce ne sont pas cinq mesures
@@ -796,10 +789,9 @@
     <p>Ce que la carte appelle la <b>trouée</b> n'est pas une figure de
       style. C'est le rayonnement <i>direct</i> reçu au sol, rapporté à ce
       qu'un ciel parfaitement clair donnerait à cette hauteur de soleil. Il
-      dit si des rayons non interceptés arrivent jusqu'à vous : c'est la
-      condition même d'un arc-en-ciel. Et la pluie retenue est celle du
-      <i>voisinage</i> : on ne voit pas d'arc sous l'averse, on le voit à
-      côté d'elle.</p>
+      dit si des rayons arrivent jusqu'à vous : c'est la condition même d'un
+      arc-en-ciel. La pluie compte au même endroit, dans l'heure ou celle
+      d'avant : une averse qui vient de passer, et le soleil qui revient.</p>
   </div>
 </div>
 

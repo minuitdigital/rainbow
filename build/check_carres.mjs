@@ -1,7 +1,7 @@
-// Les carrés de la page tiennent-ils la règle ? (POUR-ORCA §26)
+// Les carrés de la page tiennent-ils la règle ? (POUR-ORCA §26, §27)
 //
 //     node build/check_carres.mjs                        la règle seule
-//     node build/check_carres.mjs …/planche-chiffre.html  et contre la planche
+//     node build/check_carres.mjs …/planche-croyance.html  et contre la planche
 //
 // Les vrais modules de la page tournent ici, avec le vrai data/carres.png :
 // seuls le navigateur (fetch, canvas) et l'horloge sont imités.
@@ -48,10 +48,25 @@ globalThis.document = { createElement: () => {
   return { getContext: () => ({ drawImage: b => { im = b; }, getImageData: () => im }) };
 } };
 
+// Contre la planche, ses 23 lieux et sa règle ; sinon, les lieux de la page.
+const { LEGENDS } = await import('../src/legends.js');
+let planche = null;
+if (process.argv[2]) {
+  const html = readFileSync(process.argv[2], 'utf8');
+  const js = html.slice(html.indexOf('const DATA='), html.indexOf('function hautLieuDe('));
+  // Porte entière : la page garde la météo du §26 (la note connaît la porte case
+  // par case) ; la planche la coupe au centre du carré. Même règle pour comparer.
+  planche = new Function(js.replace('if(!dansCouloir', 'if(!(s==="m"&&sens===100)&&!dansCouloir') + ';return { HAUTS, carres };')();
+  const droit = s => s.replace(/’/g, "'");
+  const ailleurs = LEGENDS.filter(l => !planche.HAUTS.some(h => h[0] === droit(l.nom) && h[1] === l.lon && h[2] === l.lat));
+  console.log('Lieux de la page absents de la planche : ' + (ailleurs.map(l => l.nom).join(', ') || 'aucun'));
+  LEGENDS.splice(0, Infinity, ...planche.HAUTS.map(([nom, lon, lat]) => ({ nom, lon, lat, dit: '', src: null })));
+}
+
 const { view, couloir, dateAt, elapsedHours, faceNorth } = await import('../src/view.js');
 const { initWeather } = await import('../src/weather.js');
 const { compose, shown, sunOf, motDe, valueAt, divide, partsAt, plusFort } = await import('../src/carres.js');
-const { sunElev, legendAt } = await import('../src/sky.js');
+const { sunElev, legendSquares } = await import('../src/sky.js');
 
 await new Promise(ok => initWeather(ok));
 view.clock = 'meteo';
@@ -114,8 +129,35 @@ view.belief = { m: 50, l: 0, c: 0 }; const half = at(14, 1);
 view.belief = { m: 0, l: 0, c: 0 }; const none = at(14, 1);
 view.belief = { m: 100, l: 0, c: 0 };
 check(three.every((v, i) => v === Math.max(m[i], l[i], c[i])), 'la plus forte des trois gagne');
-check(l.some(v => v) && l.every((v, i) => !v || legendAt(lon(i), lat(i)) > 0), 'LÉGENDES seul : les hauts lieux, et rien ailleurs');
+const pres = legendSquares(1.5);
+check(l.some(v => v) && l.every((v, i) => !v || pres[i] > 0), 'LÉGENDES seul : les lieux de croyance, et rien ailleurs');
 check(half.every((v, i) => Math.abs(v - m[i] / 2) <= 1) && none.every(v => !v), 'MÉTÉO multiplie ; tout à 0, rien');
+
+// Légendes et chance (§27) : les trois boutons à 100, heure par heure.
+const seul = (H, m, l, c) => { view.belief = { m, l, c }; return at(H, 1); };
+const compte = { l: [], c: [], l90: [] };
+let lieux = true, ajoute = true, neuf = true, avant = null;
+for (let H = 0; H < 24; H++) {
+  const a = seul(H, 100, 0, 0), b = seul(H, 0, 100, 0), d = seul(H, 0, 0, 100), e = seul(H, 0, 0, 40);
+  compte.l.push(b.filter((v, i) => v > a[i] && v >= d[i]).length);
+  compte.c.push(d.filter((v, i) => v > a[i] && v > b[i]).length);
+  compte.l90.push(b.filter(v => v >= 90).length);
+  const s = sunOf(K0 + H), dans = i => { const h = sunElev(lon(i), lat(i), s); return h > 0 && h <= 42; };
+  const cases = new Set(LEGENDS.map(q => Math.floor(q.lat + 90) * 360 + Math.floor(q.lon + 180)));
+  lieux &&= compte.l90[H] === [...cases].filter(dans).length;
+  ajoute &&= e.every((v, i) => !v || (d[i] && v <= d[i] && v <= 40));
+  neuf &&= !avant || d.filter((v, i) => v && avant[i]).length < 5;
+  avant = d;
+}
+const plage = t => Math.min(...t) + ' à ' + Math.max(...t);
+check(lieux, 'à 90 ou plus, autant de carrés de légende que de lieux dans la porte', plage(compte.l90));
+check(!planche || (plage(compte.l) === '22 à 128' && plage(compte.c) === '46 à 74' && plage(compte.l90) === '3 à 13'),
+  'carrés dus à une légende, à la chance', plage(compte.l) + ', ' + plage(compte.c));
+check(ajoute, 'monter CHANCE ajoute des carrés sans en déplacer');
+check(neuf, 'les carrés de chance changent à chaque heure');
+const lan = seul(14, 0, 70, 0)[Math.floor(48.73 + 90) * 360 + Math.floor(-3.46 + 180)];
+check(lan === 70 && motDe(lan) === "J'y crois !", 'LÉGENDES à 70 : Lannion', lan + ', ' + motDe(lan));
+view.belief = { m: 100, l: 0, c: 0 };
 
 // La division : autour du piéton, jusqu'à 1°, sans jamais monter le chiffre.
 Object.assign(view, { W: 1024, H: 600, baseScale: 200, zoom: 8 });
@@ -132,28 +174,36 @@ check(motDe(0) === '' && motDe(9) === 'À peine…' && motDe(10) === 'Bof…' &&
 check(valueAt(-180, -90) === shown[0] / 100 && valueAt(180, 90) === shown[359 + 179 * 360] / 100, 'les bords du monde');
 
 // ----------------------------------------------------------- la planche
-if (process.argv[2]) {
-  const html = readFileSync(process.argv[2], 'utf8');
-  const D = JSON.parse(html.slice(html.indexOf('const DATA=') + 11, html.indexOf('const MOTS=')).trim().replace(/;$/, ''));
-  for (const s of [1, 2, 4]) {
-    let worst = 0, off = 0, total = 0;
-    for (let H = 1; H < 24; H++) {
-      // En « meilleur » : la planche prend le plus fort de ses carrés de 1°.
-      const P = new Uint8Array(64800);
-      for (const e of D.tailles[1][H]) {
-        const i = e >> 7, x = i % 360, y = Math.floor(i / 360);
-        for (let v = y - y % s, n = v + s; v < n; v++) for (let u = x - x % s, q = u + s; u < q; u++)
-          P[v * 360 + u] = Math.max(P[v * 360 + u], e & 127);
-      }
-      at(H, s).forEach((v, i) => {
-        worst = Math.max(worst, Math.abs(v - P[i]));
-        if (i % s || Math.floor(i / 360) % s) return;
-        if (P[i]) total++;
-        if (!P[i] !== !v) off++;
-      });
-    }
-    check(worst <= 1 && off <= total / 1000, `planche, 1 h à 23 h, carrés de ${s}°`, `écart le plus grand ${worst} point, ${off} carré(s) sur ${total} allumés d'un seul côté`);
+/** Un des carrés de 1° du carré a son centre à moins de 0,05° d'un bord du couloir. */
+function auBord(x, y, s, k) {
+  const sun = sunOf(k), b = couloir();
+  for (let v = 0; v < s; v++) for (let u = 0; u < s; u++) {
+    const h = sunElev(x + u - 179.5, y + v - 89.5, sun);
+    if (b.some(e => Math.abs(h - e) < 0.05)) return true;
   }
+  return false;
+}
+
+// 0 h : sa météo ignore l'heure d'avant (POUR-ORCA-FAIT §26 B) ; là, sans MÉTÉO.
+if (planche) for (const s of [1, 2, 4]) {
+  // Au bord exact du couloir, la page (déclinaison à l'heure) et la planche (à la
+  // journée) peuvent trancher à l'inverse : on les compte, à 0,05° près du bord.
+  let worst = 0, off = 0, bord = 0, total = 0;
+  for (const [m, l, c, sens] of [[100, 0, 0, 100], [100, 100, 100, 100], [60, 70, 40, 30], [0, 100, 100, 0]])
+    for (let H = m ? 1 : 0; H < 24; H++) {
+      view.belief = { m, l, c };
+      view.look.sens = sens / 100;
+      const P = planche.carres(s, H, m, l, c, sens), g = at(H, s);
+      for (let y = 0; y < 180; y += s) for (let x = 0; x < 360; x += s) {
+        const p = P.get(y / s * (360 / s) + x / s)?.[0] ?? 0, v = g[y * 360 + x];
+        if (p) total++;
+        if (Math.abs(v - p) > 1 && auBord(x, y, s, K0 + H)) { bord++; continue; }
+        worst = Math.max(worst, Math.abs(v - p));
+        if (!p !== !v) off++;
+      }
+    }
+  check(worst <= 1 && off <= total / 1000, `planche, météo, légendes et chance, carrés de ${s}°`,
+    `écart le plus grand ${worst} point, ${off} carré(s) sur ${total} allumés d'un seul côté, ${bord} au bord du couloir`);
 }
 
 console.log(bad ? `\n${bad} contrôle(s) manqué(s).` : '\nLes carrés tiennent.');

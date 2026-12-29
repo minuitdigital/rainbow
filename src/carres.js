@@ -11,8 +11,8 @@
 // =========================================================================
 
 import { DEG, wrap180, flatten, geoVec, matT } from './projection.js';
-import { solar, sunElev, meteoAt, legendAt, chanceAt, SUN_MAX } from './sky.js';
-import { view, sx, sy, scale, couloir, heureNow, wxOn, driftAt, driftChanceAt } from './view.js';
+import { solar, sunElev, meteoAt, legendSquares, chanceAt, SUN_MAX } from './sky.js';
+import { view, sx, sy, scale, couloir, heureNow, wxOn, driftAt } from './view.js';
 import { wxNote } from './weather.js';
 
 const NX = 360, NY = 180, N = NX * NY;
@@ -26,8 +26,8 @@ export const caseAt = (lon, lat) =>
 /** Le soleil de l'heure k (heures depuis 1970 ; k couvre l'heure qui précède). */
 export const sunOf = k => solar(new Date((k - 0.5) * 3600000));
 
-/** La note de la donnée fine → 0 à 1. `trait90` est la note qui vaut 90. */
-const chiffre = note => Math.min(1, note * 0.9 / view.look.trait90);
+/** La note de la donnée fine → un chiffre entier, rendu de 0 à 1. `trait90` est la note qui vaut 90. */
+const chiffre = note => Math.min(100, Math.round(note * 90 / view.look.trait90)) / 100;
 
 // ------------------------------------------------------- les dix mots
 // Mot pour mot TEXTES §4.
@@ -46,27 +46,18 @@ export const motDe = v => (v < 1 ? '' : MOTS[Math.min(9, Math.floor(v / 10))]);
  */
 function propose(i, h, k, borne, wx, sun, out) {
   const [lo, hi] = borne, open = h > lo && h <= hi;
-  const lon = lonOf(i), lat = latOf(i), b = view.belief;
+  const b = view.belief;
   out[0] = wx ? (open || (lo <= 0 && hi >= SUN_MAX) ? chiffre(wxNote(k, i)) : 0)
-              : open && b.m > 0 ? meteoAt(lon, lat, sun, driftAt(k)) : 0;
+              : open && b.m > 0 ? meteoAt(lonOf(i), latOf(i), sun, driftAt(k)) : 0;
   out[1] = open && b.l > 0 ? legende(i) : 0;
-  out[2] = open && b.c > 0 ? chance(i, k) : 0;
+  out[2] = open && b.c > 0 ? chanceAt(i, k, b.c, view.look.hasard) : 0;
 }
 
-let leg = null;
-/** Les hauts lieux ne bougent pas : une fois pour toutes. */
+let leg = null, legPortee = 0;
+/** Les lieux de croyance ne bougent pas : refait seulement si la portée change. */
 function legende(i) {
-  if (!leg) leg = Float32Array.from({ length: N }, (_, j) => legendAt(lonOf(j), latOf(j)));
+  if (legPortee !== view.look.portee) leg = legendSquares(legPortee = view.look.portee);
   return leg[i];
-}
-
-const hasard = new Float32Array(N);
-let hasardK = null;
-/** La chance de l'heure affichée est gardée : tourner un bouton ne la refait pas. */
-function chance(i, k) {
-  if (k !== hasardK) return chanceAt(lonOf(i), latOf(i), driftChanceAt(k));
-  if (hasard[i] < 0) hasard[i] = chanceAt(lonOf(i), latOf(i), driftChanceAt(k));
-  return hasard[i];
 }
 
 /** Les trois propositions d'une heure quelconque, dans le carré AFFICHÉ sous un point. */
@@ -101,7 +92,7 @@ const best = { 2: new Uint8Array(N / 4), 4: new Uint8Array(N / 16) };
 export const shown = new Uint8Array(N);
 /** La taille du carré affiché, en degrés : 4 à l'arrivée, 1 au plus fin. */
 const taille = new Uint8Array(N).fill(4);
-const tailleOf = i => view.carre || taille[i];
+export const tailleOf = i => view.carre || taille[i];
 
 let top = 0, keyHour = '', keyGrid = '', keyShown = '', divided = 0;
 
@@ -112,12 +103,10 @@ export function compose() {
 
   if (keyHour !== '' + k) {
     keyHour = '' + k;
-    hasardK = k;
-    hasard.fill(-1);
     for (let i = 0; i < N; i++) elev[i] = sunElev(lonOf(i), latOf(i), sun);
   }
 
-  const key = [k, wx, ...borne, b.m, b.l, b.c, view.look.trait90].join();
+  const key = [k, wx, ...borne, b.m, b.l, b.c, view.look.trait90, view.look.portee, view.look.hasard].join();
   if (key !== keyGrid) {
     keyGrid = key;
     const p = [0, 0, 0];
