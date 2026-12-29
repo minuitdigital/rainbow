@@ -1,5 +1,6 @@
 // =========================================================================
-//  LE PANNEAU — estimateur, algorithme, légendes, réglages ; admin par /admin.
+//  LE PANNEAU — estimateur, la carte, héliodon, les données. Algorithme,
+//  légendes, réglages et admin par /admin.
 //  Tout ce qu'il affiche décrit LE RÉTICULE, le centre de l'écran.
 //  Chaque commande de la plaque a une seule entrée : l'objet `plaque`, que
 //  la page et le Raspberry Pi appellent. Ne calcule rien du ciel : lit
@@ -7,11 +8,13 @@
 // =========================================================================
 
 import { view, faceNorth, centre, sx, sy, simDate,
-         beat, beatIdle, pixelCount, loadState, ZMAX, zmin, setZoomTarget, r12 } from './view.js';
-import { ciel, nearestLegend, LEGEND_POINTS } from './sky.js';
+         beat, beatIdle, pixelCount, loadState, ZMAX, zmin, setZoomTarget, r12, couloir, wxOn } from './view.js';
+import { ciel, nearestLegend, LEGEND_POINTS, SUN_MAX } from './sky.js';
+import { PHOTOS } from './photos.js';
+import { pixSous } from './formes.js';
 import { flatten, matT, geoVec } from './projection.js';
 import { past, recall, posOf } from './history.js';
-import { plusFort, restart, strongest, valueAt, peint } from './carres.js';
+import { plusFort, restart, strongest, valueAt, peint, signal, teinte } from './carres.js';
 import { evenement, reglage } from './son.js';
 import { dayShift, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
@@ -67,7 +70,9 @@ function showBelief() {
 // niveaux. Un parent replié cache ses enfants sans toucher à leur état.
 const FOLDS = [
   ['pli-est',        'corps-est',        true ],
+  ['pli-carte',      'corps-carte',      true ],
   ['pli-hel',        'corps-hel',        true ],
+  ['pli-src',        'corps-src',        true ],
   ['pli-croy',       'corps-croy',       true ],
   ['pli-leg',        'corps-leg',        false],
   ['pli-reg',        'corps-reg',        false],
@@ -727,21 +732,36 @@ const enHeures = m => {
   return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + HHMM(m % 60) : '');
 };
 
+const encore = min => (min == null ? '' : ', encore ' + enHeures(min));
+
 /** [à gauche, à droite], d'après `ciel` (sky.js). */
 export function motsDuCiel({ h, quand, min }) {
   if (quand === 'couche') return ['SOLEIL COUCHÉ', min == null ? 'ne se lève pas aujourd’hui' : 'se lève dans ' + enHeures(min)];
   return ['SOLEIL À ' + Math.round(h) + '°',
-          quand === 'haut' ? 'trop haut, encore ' + enHeures(min)
-          : min == null ? 'arc possible, tout le jour' : 'arc possible, encore ' + enHeures(min)];
+          quand === 'haut' ? 'trop haut' + encore(min) : quand === 'bas' ? 'trop bas' + encore(min)
+          : 'arc possible' + (min == null ? ', tout le jour' : encore(min))];
+}
+
+/** La porte en jaune ; dedans, le couloir que règle SENSIBILITÉ, en orange. */
+let ditCouloir = '';
+function showCouloir() {
+  const [lo, hi] = couloir();
+  if (lo + ',' + hi === ditCouloir) return;
+  ditCouloir = lo + ',' + hi;
+  const bord = a => `${(120 - 100 * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(148 - 100 * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+  const part = (a, b, c) => `<path d="M120 148L${bord(a)}A100 100 0 0 1 ${bord(b)}Z" fill="${c}"/>`;
+  byId('hel-porte').innerHTML = part(0, SUN_MAX, '#ffe27a') + part(lo, hi, '#ff9f1c');
 }
 
 let ditSoleil = '';
+/** Rend `quand` (sky.js). */
 function showHeliodon(lon, lat, sun) {
-  const c = ciel(lon, lat, sun), [gauche, droite] = motsDuCiel(c), cle = gauche + droite + c.h.toFixed(1);
-  if (cle === ditSoleil) return;
+  showCouloir();
+  const c = ciel(lon, lat, sun, ...couloir()), [gauche, droite] = motsDuCiel(c), cle = gauche + droite + c.h.toFixed(1);
+  if (cle === ditSoleil) return c.quand;
   ditSoleil = cle;
   byId('h-sun').textContent = gauche.toLowerCase();
-  byId('hel').dataset.ciel = c.quand;
+  byId('hel').dataset.ciel = c.quand === 'bas' ? 'haut' : c.quand;     // le même arc barré
   byId('hel-g').textContent = gauche;
   byId('hel-d').textContent = droite;
   // Couché, il se dessine juste sous l'horizon.
@@ -751,6 +771,40 @@ function showHeliodon(lon, lat, sun) {
   byId('hel-rayon').setAttribute('stroke-dasharray', nuit ? '2 3' : 'none');
   const s = byId('hel-soleil');
   s.setAttribute('cx', x); s.setAttribute('cy', y); s.setAttribute('fill', nuit ? '#fff' : '#ffd60a');
+  return c.quand;
+}
+
+// ------------------------------------------------- la carte et les données
+// Les mots : TEXTES §1. Rien n'est réécrit tant que rien ne change.
+
+const dits = {};
+const dire = (id, t) => { if (dits[id] !== t) { dits[id] = t; byId(id).textContent = t; } };
+
+const MOIS = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/** De quand date la prévision, à l'heure d'ici ; ou l'aveu que la pluie n'est pas vraie. */
+function releve() {
+  const { grid, checkedAt } = weatherInfo(), d = grid && new Date(grid.made);
+  if (wxOn()) return `${d.getDate()} ${MOIS[d.getMonth()]}, ${d.getHours()} h`;
+  if (!grid && !checkedAt) return '—';                        // pas encore demandé
+  const jours = d ? Math.floor((Date.now() - d) / 86400000) : 0;
+  return (jours >= 4 ? `aucun depuis ${jours} jours · ` : '') + 'la pluie est simulée';
+}
+
+function showSources(lon, lat, quand) {
+  const fin = pixSous(lon, lat)[0] === 1;
+  dire('src-releve', releve());
+  dire('src-precision', quand !== 'possible' ? '—'
+    : signal.phase === 'coupee' || (!fin && !navigator.onLine) ? 'pas de réseau'
+    : signal.phase ? 'en cours' : fin ? 'reçue ici' : '—');
+}
+
+/** L'échelle de LA CARTE : dix couleurs, qui suivent IRISATION. */
+let ditEchelle = '';
+function showEchelle() {
+  const h = Array.from({ length: 10 }, (_, i) =>
+    `<i style="background:rgb(${teinte(i / 10 + 0.05).map(a => Math.round(a * 255)).join(' ')})"></i>`).join('');
+  if (h !== ditEchelle) byId('echelle').innerHTML = ditEchelle = h;
 }
 
 // ------------------------------------------------------------- la présence
@@ -1174,7 +1228,15 @@ export function refreshPanel(sun, c, now) {
   // Le chiffre de la carte, lu et non recalculé. Même sans panneau : la LED
   // du tableau le suit (src/pi.js).
   hereIdx = valueAt(lon, lat);
-  if (bare) return;
+  const quand = showHeliodon(lon, lat, sun);
+  if (bare) {
+    const t = releve();
+    byId('releve-seul').hidden = !t.includes('simulée');
+    dire('releve-seul', 'relevé : ' + t);
+    return;
+  }
+  showSources(lon, lat, quand);
+  showEchelle();
 
   byId('f-pos').textContent =
     `${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}  ` +
@@ -1184,7 +1246,6 @@ export function refreshPanel(sun, c, now) {
     `${HHMM(now.getUTCHours())}:${HHMM(now.getUTCMinutes())} UTC · ` +
     `${HHMM(now.getUTCDate())}/${HHMM(now.getUTCMonth() + 1)}`;
 
-  showHeliodon(lon, lat, sun);
   byId('h-idx').textContent = Math.round(hereIdx * 100) + ' %';
 
   const near = nearestLegend(lon, lat, view.look.portee);
@@ -1208,9 +1269,9 @@ export function initPanel(invalidate, resize, shaderProfile) {
   for (const [, bodyId, openByDefault] of FOLDS) folded[bodyId] = !openByDefault;
 
   loadKnobs();
-  // Sur le web, l'adresse décide : la carte seule, ou « ?interface » avec la plaque.
+  // Sur le web, le panneau est ouvert au départ, sauf sur téléphone.
   const q = new URLSearchParams(location.search);
-  if (!q.has('pi')) byId('p-interface').checked = q.has('interface');
+  if (!q.has('pi')) byId('p-interface').checked = q.has('interface') || innerWidth > 700;
   loadReperes();
   buildChips();
   initR12();
@@ -1219,8 +1280,12 @@ export function initPanel(invalidate, resize, shaderProfile) {
   // L'ADMIN par /admin, qui renvoie ici avec « ?admin ». Caché, pas protégé.
   const admin = new URLSearchParams(location.search).has('admin');
   byId('box-admin').hidden = !admin;
-  // LÉGENDES et RÉGLAGES : admin seulement. La plaque passe toujours par `plaque`.
+  byId('box-carte').hidden = q.has('pi');
+  byId('src-legendes').textContent = `${LEGEND_POINTS.length} lieux, ${LEGEND_POINTS.filter(l => l.src).length} avec leur source`;
+  byId('src-photos').textContent = `${PHOTOS.length}, sous licence libre`;
+  // ALGORITHME, LÉGENDES et RÉGLAGES : admin seulement. La plaque passe toujours par `plaque`.
   // Sur la page publique, la fausse plaque remplace RÉGLAGES (src/plaquette.js).
+  byId('box-algo').hidden = !admin;
   byId('box-leg').hidden = !admin;
   byId('box-reg').hidden = !admin && !(q.has('pi') && q.has('interface'));
 

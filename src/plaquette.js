@@ -86,9 +86,11 @@ export function initPlaquette() {
     box.dataset.half = m + 1;
     box.style.setProperty('--o', MOITIES[m].indexOf(k));
     const nom = lab.charAt(0) + lab.slice(1).toLowerCase();
-    box.innerHTML = `<span class="lab">${kind === 'p' ? lab : `– ${lab} +`}</span>` +
-      `<button type="button" class="ctl ${kind}" aria-label="${nom}">${kind === 'k' ? KNOB : kind === 'p' ? PUSH : SW}</button>`;
-    const ctl = box.lastChild;
+    const sg = t => `<span class="sg" aria-hidden="true">${kind === 'p' ? '' : t}</span>`;
+    if (k === 'arcEnCiel' || k === 'couloir') box.classList.add('debut');
+    box.innerHTML = `<span class="lab">${lab}</span>${sg('–')}` +
+      `<button type="button" class="ctl ${kind}" aria-label="${nom}">${kind === 'k' ? KNOB : kind === 'p' ? PUSH : SW}</button>${sg('+')}`;
+    const ctl = box.querySelector('.ctl');
     cells.append(box);
 
     if (kind === 'p') {
@@ -189,6 +191,10 @@ function place(root) {
 
   function pose() {
     const plie = root.classList.contains('folded'), st = root.style;
+    // Une colonne si l'écran a la hauteur ; sinon deux.
+    const c = Math.floor((innerHeight - 86) / CMDS.length);
+    root.classList.toggle('col', !tel() && c >= 23);
+    st.setProperty('--case', Math.min(28, c) + 'px');
     root.classList.toggle('d', plie && cote === 'd');
     st.left = st.right = st.top = st.bottom = '';
     if (plie) {
@@ -205,6 +211,7 @@ function place(root) {
     h.setProperty('--cmd-d', !tel() && !mil ? innerWidth - r.left + 'px' : '0px');
     h.setProperty('--cmd-b', tel() && !plie ? innerHeight - r.top + 'px' : '0px');
     root.classList.toggle('bas', innerHeight - r.bottom < 40);
+    root.classList.toggle('adroite', !mil);
   }
   /** La carte range ses étiquettes et sa boîte autour. */
   const annonce = () => dispatchEvent(new Event('resize'));

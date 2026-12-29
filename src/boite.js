@@ -48,6 +48,7 @@ function libre() {
     if (r && r.width && r.right > x0 && r.left < x1) {
       if (r.right - x0 < 40) x0 = r.right + 8;                // le bouton vertical : on se décale
       else if (x1 - r.left < 40) x1 = r.left - 8;
+      else if (H - b - r.bottom - 8 < HAUT_MIN && x1 - r.right > 250) x0 = r.right + 8;   // en colonne : à côté
       else if (H - b - r.bottom >= r.top - 16) h = H - b - r.bottom - 8;
       else { h = r.top - 24; bas = H - r.top + 8; }
     }

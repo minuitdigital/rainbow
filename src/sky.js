@@ -153,17 +153,25 @@ export function legendSquares(portee) {
 
 /**
  * Le ciel d'un point, pour l'héliodon : `h`, la hauteur du soleil ; `quand`,
- * 'possible' (de 0° à 42°), 'haut' ou 'couche' ; `min`, les minutes avant que
- * ça change, ou null si rien ne change de 24 heures.
+ * 'possible' (dans le couloir, de lo à hi ; la porte entière par défaut), 'haut',
+ * 'bas' (levé, mais sous un couloir resserré) ou 'couche' ; `min`, les minutes
+ * avant que ça change, ou null si rien ne change de 24 heures.
  */
-export function ciel(lon, lat, sun) {
+export function ciel(lon, lat, sun, lo = 0, hi = SUN_MAX) {
   const h = sunElev(lon, lat, sun);
-  if (h > 0 && h <= SUN_MAX) return { h, quand: 'possible', min: openFor(lon, lat, sun) };
-  const haut = h > 0, phi = lat * DEG, dec = sun.decl * DEG;
-  const c = (Math.sin((haut ? SUN_MAX : 0) * DEG) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
-  const H = wrap180(lon - sun.sublon), Hx = Math.acos(c) * RAD;       // NaN : il n'y passe jamais
-  const min = (((haut ? Hx : -Hx) - H + 720) % 360) * 4;              // 15° d'angle horaire par heure
-  return { h, quand: haut ? 'haut' : 'couche', min: Number.isFinite(min) ? min : null };
+  if (h > lo && h <= hi) return { h, quand: 'possible', min: openFor(lon, lat, sun, lo, hi) };
+  const quand = h > hi ? 'haut' : h > 0 ? 'bas' : 'couche', phi = lat * DEG, dec = sun.decl * DEG;
+  const H = wrap180(lon - sun.sublon);
+  // Les minutes avant que le soleil passe à `bord`, en montant (-1) ou en
+  // descendant (1) ; NaN s'il n'y passe jamais. 15° d'angle horaire par heure.
+  const passe = (bord, sens) => {
+    const c = (Math.sin(bord * DEG) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
+    return ((sens * Math.acos(c) * RAD - H + 720) % 360) * 4;
+  };
+  // Trop bas : il monte vers le couloir, ou il se couche ; le premier des deux.
+  const fins = quand === 'haut' ? [passe(hi, 1)] : quand === 'couche' ? [passe(0, -1)] : [passe(lo, -1), passe(0, 1)];
+  const min = Math.min(...fins.filter(Number.isFinite));
+  return { h, quand, min: Number.isFinite(min) ? min : null };
 }
 
 /** Le lieu de croyance le plus proche, à moins de `portee` degrés ; sinon null. */

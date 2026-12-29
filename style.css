@@ -390,7 +390,7 @@ canvas.plot { display: block; width: 100%; margin-top: 5px; flex: 1; min-height:
 #hel .doux { fill: #6f767f; }
 #hel:not([data-ciel="possible"]) .si-possible, #hel:not([data-ciel="haut"]) .si-haut,
 #hel:not([data-ciel="couche"]) .si-couche, #hel[data-ciel="possible"] .barre { display: none; }
-#hel:not([data-ciel="possible"]) .porte { opacity: .28; }
+#hel:not([data-ciel="possible"]) .porte { opacity: .5; }
 /* La hauteur du soleil n'est dans le bandeau que replié : ouvert, elle est dessous. */
 #box-hel:not(.folded) #h-sun { display: none; }
 
@@ -634,8 +634,16 @@ input[type="range"]::-moz-range-thumb {
 .presses { display: grid; grid-template-columns: 1fr 1fr; margin-top: 2px; }
 .presses button:active { color: var(--paper); background: var(--ink); border-color: var(--ink); }
 
-/* Interface éteinte : il ne reste que la carte. */
-body.bare .rail { display: none; }
+/* Interface éteinte : la carte et l'héliodon, sans cadre ni mots, dans le coin. */
+body.bare .rail { left: auto; width: auto; height: auto; padding: 16px; overflow: visible; }
+body.bare .rail > :not(#box-hel, #releve-seul), body.bare #box-hel > .head,
+body.bare #hel text, body.bare #hel .barre[stroke] { display: none; }
+body.bare #box-hel { width: 150px; align-self: flex-end; border: 0; background: none; opacity: .85; pointer-events: none; }
+body.bare #corps-hel { display: block; }                /* même replié dans le panneau */
+body.bare #hel { background: none; stroke-width: 1.9; margin-top: -18px; }
+#releve-seul { margin: 0; text-align: right; color: var(--ink-soft); font-size: 11px; }
+body:not(.bare) #releve-seul { display: none; }
+@media (max-width: 700px) { body.bare .rail { padding: 12px; } body.bare #box-hel { width: 112px; } }
 .iface-on {
   position: fixed;
   z-index: 3;
@@ -809,7 +817,8 @@ html.formule canvas { filter: grayscale(1); }
 .cmds .half { display: none; }
 .cmds .cases { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(9, 42px);
   column-gap: 16px; padding: 0 10px 6px; }
-.cmds .case { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(20, 22, 26, .1); }
+.cmds .case { display: grid; grid-template-columns: 1fr 10px auto 10px; column-gap: 4px; align-items: center; border-bottom: 1px solid rgba(20, 22, 26, .1); }
+.cmds .sg { text-align: center; font-size: 12px; color: #6f767f; }
 .cmds .lab { font-size: 11.5px; letter-spacing: .03em; white-space: nowrap; color: #2b2f35; }
 .cmds .ctl { flex: none; width: 28px; height: 28px; touch-action: none; }
 .cmds .ctl::after { content: ""; position: absolute; inset: -7px -8px; }
@@ -842,6 +851,18 @@ html.formule canvas { filter: grayscale(1); }
 /* La valeur touchée : sous la boîte ; au-dessus quand il n'y a plus la place. */
 .cmds .touche { position: absolute; left: 4px; bottom: auto; top: calc(100% + 8px); transform: none; }
 .cmds.bas .touche { top: auto; bottom: calc(100% + 8px); }
+/* En colonne : dix-huit commandes l'une sous l'autre, serrées, en trois groupes.
+   La valeur touchée, à côté. */
+.cmds.col:not(.folded) { width: 176px; }
+.cmds.col .cases { display: block; padding: 3px 8px 5px 10px; }
+.cmds.col .case { height: var(--case); border: 0; }
+.cmds.col .case.debut { margin-top: 5px; padding-top: 5px; height: calc(var(--case) + 5px); border-top: 1px solid rgba(20, 22, 26, .14); }
+.cmds.col .ctl { width: 20px; height: 20px; }
+.cmds.col .ctl::after { inset: -3px -14px; }
+.cmds.col .points { display: none; }
+.cmds.col .tete { height: 24px; padding: 0 8px 0 10px; letter-spacing: .1em; font-size: 11.5px; }
+.cmds.col .touche, .cmds.col.bas .touche { top: 0; bottom: auto; left: calc(100% + 8px); white-space: nowrap; }
+.cmds.col.adroite .touche { left: auto; right: calc(100% + 8px); }
 /* Elle remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
 html.commandes .iface-on { display: none; }
 @media (max-width: 700px) {
@@ -860,3 +881,18 @@ html.commandes .iface-on { display: none; }
 }
 /* L'écran de la formule couvre tout, sauf COMMANDES : FORMULE s'y éteint. */
 html.formule .cmds { z-index: 55; }
+
+/* LA CARTE : ce qu'on voit, en quelques lignes (page sans « ?pi »). */
+#box-carte p { margin: 0; line-height: 1.5; color: var(--ink); }
+#box-carte .echelle { display: grid; grid-template-columns: repeat(10, 1fr); height: 14px; border: 1px solid #14161a; }
+#box-carte .mots { display: flex; justify-content: space-between; margin-top: -4px; color: var(--ink-soft); }
+#box-carte dl { display: grid; grid-template-columns: 22px 1fr; gap: 7px 8px; margin: 2px 0 0; line-height: 1.45; }
+#box-carte dt { display: grid; place-items: start center; padding-top: 1px; }
+#box-carte dd { margin: 0; color: var(--ink); }
+#box-carte svg { display: block; }
+
+/* LES DONNÉES : d'où ça vient, et de quand. */
+#box-sources dl { display: grid; grid-template-columns: 74px 1fr; gap: 4px 8px; margin: 0; line-height: 1.45; }
+#box-sources dt { color: var(--ink-soft); }
+#box-sources dd { margin: 0; color: var(--ink); }
+#box-sources a { color: inherit; text-underline-offset: 2px; }
