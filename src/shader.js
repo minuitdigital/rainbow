@@ -16,6 +16,7 @@ precision highp float;
 uniform vec2  uRes;
 uniform float uScale;
 uniform float uOx;                     // decalage du centre, en pixels du calque
+uniform float uCy;                     // hauteur du pieton sur le plan
 uniform mat3  uRot;
 uniform float uDecl, uSublon, uDetail;
 uniform float uSeuil;                  // sous ce chiffre, du papier
@@ -73,7 +74,7 @@ void main(){
   // uRes, uScale et uOx restent ceux de l'ecran.
   vec2 fc = uPass == 1 ? gl_FragCoord.xy * uPixN : gl_FragCoord.xy;
   float x = (fc.x - uRes.x * 0.5 - uOx) / uScale;
-  float y = (fc.y - uRes.y * 0.5) / uScale;
+  float y = (fc.y - uRes.y * 0.5) / uScale + uCy;
 
   // --- inverse de la projection (Newton sur theta)
   float th = asin(clamp(y / YMAX, -1.0, 1.0) * M);
@@ -84,10 +85,10 @@ void main(){
   float lam = M * x * fypf(th) / cos(th);
 
   // couverture du contour : lam et sn vivent avant la rotation, donc continus
-  float cov = min(clamp((PI  - abs(lam)) / max(fwidth(lam), 1e-6) + 0.5, 0.0, 1.0),
-                  clamp((1.0 - abs(sn))  / max(fwidth(sn),  1e-6) + 0.5, 0.0, 1.0));
+  float cov = clamp((PI - abs(lam)) / max(fwidth(lam), 1e-6) + 0.5, 0.0, 1.0)
+            * clamp((YMAX - abs(y)) * uScale + 0.5, 0.0, 1.0);
 
-  // --- rotation libre de la sphère
+  // --- le meridien du milieu
   float phiR = asin(clamp(sn, -1.0, 1.0));
   float cp = cos(phiR);
   vec3 g = uRot * vec3(cp * cos(lam), cp * sin(lam), sin(phiR));

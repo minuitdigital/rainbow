@@ -36,7 +36,7 @@ export const ouvert = () => boite && boite.q;
 
 /** { tel, x, b, w, h } : la place libre, et à quelle distance des bords gauche et bas. */
 function libre() {
-  const { W, H } = view, cx = W / 2 + view.ox;
+  const { W, H } = view, cx = W / 2 + view.oxBut;
   const r = document.querySelector('#plaquette')?.getBoundingClientRect();
   if (W <= 700) {
     const pris = r && r.width > W / 2 && r.top > H / 3;       // COMMANDES ouverte : juste au-dessus
@@ -53,7 +53,7 @@ function libre() {
     }
     return { x: x0, b: bas, w: x1 - x0, h };
   };
-  const g = cote(16, cx - LOIN), d = cote(cx + LOIN, 2 * cx - 16);
+  const g = cote(16, cx - LOIN), d = cote(cx + LOIN, view.bord[1] - 16);
   return g.h >= HAUT_MIN || g.h >= d.h ? g : d;
 }
 

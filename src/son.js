@@ -8,7 +8,7 @@
 //
 // `initSon(level)` : `level()` rend le chiffre de la LED (0 – 1, seuil compris).
 
-import { gait, view, centre, scale } from './view.js';
+import { gait, view, centre, scale, auPole } from './view.js';
 import { LEGEND_POINTS } from './sky.js';
 import { terrainAt } from './ground.js';
 import { angDist, DEG } from './projection.js';
@@ -345,7 +345,7 @@ export function evenement(id) {
 }
 
 // ------------------------------------------------- les seuils du déplacement
-const etat = { terre: null, tache: false, lon: null, marche: false, dx: 0, dy: 0, dirOk: false,
+const etat = { terre: null, tache: false, lon: null, pole: 0, marche: false, dx: 0, dy: 0, dirOk: false,
                viteT: 0, viteFait: false, fortArme: true, lieux: new Set() };
 
 function seuils(dt, saut) {
@@ -361,6 +361,10 @@ function seuils(dt, saut) {
     // L'antiméridien : un vrai passage, pas un saut de TÉLÉPORTATION.
     if (etat.lon !== null && Math.abs(lon - etat.lon) > 180 && vitesse > 0.05) evenement('tour');
   }
+  // Buter en haut ou en bas : une fois, en arrivant à un pôle.
+  const pole = auPole();
+  if (pole && pole !== etat.pole && !saut) evenement('bord');
+  etat.pole = pole;
   etat.terre = surTerre; etat.tache = dansTache; etat.lon = lon;
 
   // Une tache très forte : réarmée sous 0,55.

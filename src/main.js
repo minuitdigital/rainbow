@@ -6,7 +6,7 @@
 // =========================================================================
 
 import { view, measure, centre, coast, anchorTo, simDate,
-         advanceClock, stride, levelNorth,
+         advanceClock, stride, zdepart,
          beatFrame, rig, heureNow, wxOn, noteLoad } from './view.js';
 import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
@@ -14,7 +14,7 @@ import { compose, divide, restart, sunOf } from './carres.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadSquares, profileShader } from './map.js';
 import { initInk, rescale, trace, recordTrait, iconsLive, iconsPopping, halosLive, signesLive, etiqLive, measureRail } from './ink.js';
-import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
+import { initPanel, refreshPanel, weatherArrived, plaque, posZoom, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon } from './son.js';
 import { initBoite, pasBoite, ouvert } from './boite.js';
@@ -27,13 +27,22 @@ const inkCv = document.getElementById('ink');
 // --------------------------------------------------------------- la mesure
 
 function resize() {
-  // Le piéton au milieu de la carte libre : décalé de la moitié du panneau,
-  // sauf si le panneau prend tout l'écran. Avant `measure`, qui en tient compte.
-  // La plaquette, elle, ne le déplace pas (POUR-ORCA §12).
-  const rail = document.querySelector('.rail');
-  const rw = rail && !document.body.classList.contains('bare') ? rail.offsetWidth : 0;
-  view.ox = rw && rw < glCv.clientWidth * 0.6 ? -Math.round(rw / 2) : 0;
-  measure(glCv.clientWidth, glCv.clientHeight);
+  // Le piéton au milieu de la carte libre : entre COMMANDES ouverte, collée à un
+  // bord, et le panneau. Il y glisse ; le zoom ne change pas. Rien sur téléphone.
+  const W = glCv.clientWidth, cadre = s => document.querySelector(s)?.getBoundingClientRect();
+  let g = 0, d = W;
+  if (W > 700) {
+    const rail = document.body.classList.contains('bare') ? null : cadre('.rail');
+    if (rail?.width) d = rail.left;
+    const cmds = cadre('#plaquette:not(.folded)');
+    if (cmds && cmds.left < 40) g = cmds.right;
+    else if (cmds && cmds.right > W - 40) d = Math.min(d, cmds.left);
+    if (d - g < 200) { g = 0; d = W; }         // plus de place libre : le milieu de l'écran
+  }
+  view.bord = [g, d];
+  view.oxBut = Math.round((g + d - W) / 2);
+  if (!view.W) view.ox = view.oxBut;
+  measure(W, glCv.clientHeight);
   glSize(view.gls);
   inkCv.width = Math.round(view.W * view.dpr);
   inkCv.height = Math.round(view.H * view.dpr);
@@ -50,15 +59,12 @@ function glSize(k) {
 // En mouvement, le shader peut descendre à `glsMove` ; à l'arrêt, une image
 // à `gls`. L'œil ne lit pas le détail d'une carte qui bouge.
 const SETTLE_MS = 140;
-let lastR = null, lastZoom = 0, movedAt = -1e9, wasMoving = false;
+let lastVue = '', movedAt = -1e9, wasMoving = false;
 
 function trackMotion(now) {
-  const R = view.R;
-  let moved = view.zoom !== lastZoom;
-  if (!moved && lastR) for (let i = 0; i < 9; i++) if (R[i] !== lastR[i]) { moved = true; break; }
-  lastR = Float32Array.from(R);
-  lastZoom = view.zoom;
-  if (moved) movedAt = now;
+  const vue = [view.lon, view.cy, view.zoom].join();
+  if (vue !== lastVue) movedAt = now;
+  lastVue = vue;
   return now - movedAt < SETTLE_MS;
 }
 
@@ -111,12 +117,10 @@ function frame(now) {
   }
 
   if (coast(dt)) animating = true;
-  // Le nord se remet en haut une fois la carte au repos ; en attendant, on revient la voir.
-  const lv = levelNorth(dt, now);
-  if (lv === 2) animating = true; else if (lv === 1) setTimeout(invalidate, 400);
+  if (ease('ox', view.oxBut, 9, dt, 0.4)) animating = true;
 
-  // La foulée se mesure APRÈS toutes les rotations : elle lit le
-  // déplacement, elle ne le décide pas.
+  // La foulée se mesure APRÈS tous les déplacements : elle les lit, elle
+  // ne les décide pas.
   const walking = stride(dt);
   if (view.drawing) recordTrait(...centre());          // ARC-EN-CIEL : le trait suit le piéton
   if (view.reperes.length) pietine();                  // REPÈRE : marcher dessus efface
@@ -240,6 +244,8 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   initBoite(invalidate);
   window.addEventListener('resize', resize);
   resize();
+  plaque.zoom(posZoom(zdepart()));     // toute la Terre d'abord
+  view.zoom = view.zoomTarget;
 
   // Rien n'attend la météo (piège n°2) : quand elle arrive, le panneau passe
   // en météo, on redessine.

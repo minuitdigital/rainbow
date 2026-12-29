@@ -1,15 +1,13 @@
 // =========================================================================
 //  L'ÉTAT DE LA CONTEMPLATION
 //
-//  Le seul module qui se souvienne de quelque chose : OÙ l'on regarde (une
-//  rotation), DE QUELLE DISTANCE (le zoom), QUAND (l'horloge simulée).
+//  Le seul module qui se souvienne de quelque chose : OÙ l'on regarde (un
+//  méridien et une hauteur sur le plan), DE QUELLE DISTANCE (le zoom), QUAND (l'horloge simulée).
 //  Rien n'est déplacé, tout est recalculé.
 // =========================================================================
 
 import {
-  RAD, DEG, XMAX, YMAX, clamp1,
-  inverseEE, flatten, geoVec, matMul, matVec, matT, identity,
-  orthonormalize, between, rodrigues
+  RAD, DEG, XMAX, YMAX, wrap180, fy, theta, largeur, inverseEE, flatten, geoVec, matT
 } from './projection.js';
 import { hasWeather, dayShift, lastHour } from './weather.js';
 import { SUN_MAX } from './sky.js';
@@ -22,16 +20,19 @@ export const view = {
   W: 0, H: 0, dpr: 1,
   baseScale: 1,
 
-  /** relatif → géographique. Le globe tourne, le plan reste. */
-  R: identity(),
+  /** Le méridien du milieu, en degrés, et la hauteur du piéton sur le plan. */
+  lon: 0, cy: 0,
+
+  /** `lon` en rotation, relatif → géographique. Posé avec elle, jamais seul. */
+  R: [1, 0, 0, 0, 1, 0, 0, 0, 1],
 
   zoom: 1, zoomTarget: 1,
 
   /** Le point que le zoom doit garder sous le curseur, le temps de l'élan. */
   anchor: null,
 
-  /** L'inertie de la rotation, après un glissé. */
-  spin: { axis: null, rate: 0 },
+  /** L'élan après un glissé, en px/s. */
+  spin: { x: 0, y: 0 },
 
   dragging: false,
 
@@ -109,10 +110,11 @@ export const view = {
   pal: 0,
 
   /**
-   * Décalage du centre de la carte, en pixels de page, pour que le piéton
-   * ne soit pas derrière le panneau. Posé par main.js à chaque mesure.
+   * Décalage du centre de la carte, en pixels de page : le piéton est au
+   * milieu de la place libre. `ox` glisse vers `oxBut` ; `bord` : les bords
+   * gauche et droit de cette place. Posés par main.js à chaque mesure.
    */
-  ox: 0,
+  ox: 0, oxBut: 0, bord: [0, 0],
 
   /** La taille des carrés, en degrés : 4, 2, 1, ou 0 = ils se divisent. Admin, mémorisé. */
   carre: 0,
@@ -243,135 +245,88 @@ export const scale = () => view.baseScale * view.zoom;
 
 /** Unités de projection → pixels d'écran. */
 export const sx = x =>  x * scale() + view.W / 2 + view.ox;
-export const sy = y => -y * scale() + view.H / 2;
+export const sy = y => (view.cy - y) * scale() + view.H / 2;
 
-/** Cadrage « couvrir » : la carte remplit toujours l'écran. */
+/** Au zoom 1, la carte couvre l'écran. Les boîtes n'y changent rien : en ouvrir une ne zoome pas. */
 export function measure(cssW, cssH) {
   view.dpr = Math.min(window.devicePixelRatio || 1, rig().dpr);
   view.W = cssW;
   view.H = cssH;
-  // Avec le centre décalé de `ox`, le monde doit couvrir |ox| de plus de
-  // chaque côté, sinon son bord apparaît sous le panneau.
-  view.baseScale = Math.max((cssW + 2 * Math.abs(view.ox)) / (2 * XMAX), cssH / (2 * YMAX));
+  view.baseScale = Math.max(cssW / (2 * XMAX), cssH / (2 * YMAX));
 }
 
 // ------------------------------------------------- écran ⇄ géographique
 
-/** Direction unitaire, dans le repère de la projection, sous un point écran. */
-export function relDir(px, py) {
-  const r = inverseEE((px - view.W / 2 - view.ox) / scale(), -(py - view.H / 2) / scale());
-  if (!r) return null;
-  const cp = Math.cos(r[1]);
-  return [cp * Math.cos(r[0]), cp * Math.sin(r[0]), Math.sin(r[1])];
-}
-
 /** (longitude, latitude) en degrés sous un point écran, ou null hors monde. */
 export function geoAt(px, py) {
-  const p = relDir(px, py);
-  if (!p) return null;
-  const g = matVec(view.R, p);
-  return [Math.atan2(g[1], g[0]) * RAD, Math.asin(clamp1(g[2])) * RAD];
+  const r = inverseEE((px - view.W / 2 - view.ox) / scale(), view.cy - (py - view.H / 2) / scale());
+  return r && [wrap180(view.lon + r[0] * RAD), r[1] * RAD];
 }
 
-/** Le centre de l'écran (le piéton), en vecteur unitaire : la première ligne de R. */
-export const centreVec = () => [view.R[0], view.R[1], view.R[2]];
+/** Le centre de l'écran (le piéton), en géographique. */
+export const centre = () => [view.lon, inverseEE(0, view.cy)[1] * RAD];
 
-/** Le centre de l'écran, en géographique. */
-export function centre() {
-  const g = centreVec();
-  return [Math.atan2(g[1], g[0]) * RAD, Math.asin(clamp1(g[2])) * RAD];
+/** Le même, en vecteur unitaire. */
+export const centreVec = () => geoVec(...centre());
+
+// ----------------------------------------------------------- le déplacement
+//  LE NORD RESTE EN HAUT. À gauche et à droite, la Terre tourne sur son axe,
+//  sans fin ; en haut et en bas, la carte glisse et s'arrête aux pôles.
+
+/** Le zoom où toute la Terre tient dans la place libre. */
+const zterre = () => Math.min(1, 0.92 * Math.min(
+  (view.bord[1] - view.bord[0]) / (2 * XMAX), view.H / (2 * YMAX)) / view.baseScale);
+
+/** ZOOM à – : la Terre tient dans une demi-hauteur, on la voit entière même d'un pôle. */
+export const zmin = () => Math.min(zterre(), 0.96 * view.H / 2 / (2 * YMAX) / view.baseScale);
+
+/** Au départ : toute la Terre ; un téléphone, trop étroit, en montre une partie. */
+export const zdepart = () => Math.max(zterre(), 0.5);
+
+function poser(lon, cy) {
+  view.lon = wrap180(lon);
+  view.cy = Math.max(-YMAX, Math.min(YMAX, cy));
+  const a = view.lon * DEG, ca = Math.cos(a), sa = Math.sin(a);
+  view.R = [ca, sa, 0, -sa, ca, 0, 0, 0, 1];
 }
 
-// ------------------------------------------------------------- la rotation
-
-let ops = 0;
-/** Tous les soixante-quatre produits, on ré-orthonormalise R. */
-function bump() { if ((++ops & 63) === 0) view.R = orthonormalize(view.R); }
-
-function turn(q) {
-  if (q) { view.R = matMul(view.R, q); bump(); }
-}
-
-export function turnFrom(R0, q) {
-  view.R = q ? matMul(R0, q) : R0.slice();
-  bump();
-}
-
-/** Amène (lon, lat) sous (px, py), sans contrainte d'orientation. */
+/** Amène (lon, lat) sous (px, py). */
 export function anchorTo(lon, lat, px, py) {
-  const pNew = relDir(px, py);
-  if (!pNew) return;
-  const q = between(pNew, matVec(matT(view.R), geoVec(lon, lat)));
-  if (q) view.R = matMul(view.R, q);
+  const t = theta(lat), lam = (px - view.W / 2 - view.ox) / scale() / largeur(t);
+  poser(lon - lam * RAD, fy(t) + (py - view.H / 2) / scale());
 }
 
-/**
- * (lon, lat) au centre, LE NORD EN HAUT : les trois lignes de R sont le
- * lieu, son est, son nord. anchorTo laisserait la carte de travers.
- */
+/** (lon, lat) au centre. */
 export function faceNorth(lon, lat) {
-  const a = lon * DEG, b = lat * DEG;
-  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
   view.anchor = null;
-  view.spin.rate = 0;
-  view.R = new Float32Array([cb * ca, cb * sa, sb,
-                             -sa,     ca,      0,
-                             -sb * ca, -sb * sa, cb]);
+  view.spin.x = view.spin.y = 0;
+  poser(lon, fy(theta(lat)));
 }
 
-/** Déplacement par pas, depuis le centre. */
-export function nudge(dx, dy) {
-  const cx = view.W / 2 + view.ox, cy = view.H / 2;
-  const a = relDir(cx, cy), b = relDir(cx + dx, cy + dy);
-  if (a && b) turn(between(b, a));
+/** Un pas de (dx, dy) pixels ; `lat` : le parallèle qui le suit exactement, celui du piéton par défaut. */
+export function nudge(dx, dy, lat = centre()[1]) {
+  poser(view.lon - dx / scale() / largeur(theta(lat)) * RAD, view.cy + dy / scale());
 }
+
+/** Le piéton est à un pôle : -1 au sud, 1 au nord, 0 ailleurs. */
+export const auPole = () => (Math.abs(view.cy) < YMAX ? 0 : Math.sign(view.cy));
 
 export function recentre() {
-  view.anchor = null;
-  view.R = identity();
-  view.zoom = view.zoomTarget = 1;
+  faceNorth(0, 0);
+  view.zoom = view.zoomTarget = zdepart();
 }
 
 export const setZoomTarget = z => {
-  view.zoomTarget = Math.max(1, Math.min(ZMAX, z));
+  view.zoomTarget = Math.max(zmin(), Math.min(ZMAX, z));
 };
-
-// LE NORD. La carte tourne librement : au bout d'un moment, elle est de
-// travers. Une fois au repos, elle se redresse d'elle-même, le point visé
-// restant au centre (on ne fait tourner la carte que autour de lui).
-const LEVEL_WAIT_MS = 1500, LEVEL_RATE = 3, LEVEL_POLE = 85 * DEG;
-let calmSince = 0, left = null;
-
-/** 2 : on redresse ; 1 : au repos, on attend ; 0 : rien à faire. */
-export function levelNorth(dt, now) {
-  const R = view.R;
-  if (view.dragging || view.anchor || Math.abs(view.spin.rate) > 0.02) { left = null; return 0; }
-  // Tout ce qui a bougé R depuis la dernière image, ce n'est pas nous.
-  if (!left || left.some((v, i) => v !== R[i])) { calmSince = now; left = Float32Array.from(R); }
-  const a = Math.atan2(R[1], R[0]), sb = R[2], cb = Math.sqrt(1 - sb * sb);
-  if (Math.abs(Math.asin(clamp1(sb))) > LEVEL_POLE) return 0;   // au pôle, pas de nord
-  // Le haut de l'écran (ligne 3 de R) contre le nord du lieu, dans le plan tangent.
-  const e = [-Math.sin(a), Math.cos(a), 0], n = [-sb * Math.cos(a), -sb * Math.sin(a), cb];
-  const dot = (i, v) => R[i] * v[0] + R[i + 1] * v[1] + R[i + 2] * v[2];
-  const th = Math.atan2(dot(6, e), dot(6, n));
-  if (Math.abs(th) < 0.002) return 0;
-  if (now - calmSince < LEVEL_WAIT_MS) return 1;
-  const d = th * (1 - Math.exp(-dt * LEVEL_RATE)), c = Math.cos(d), sn = Math.sin(d);
-  for (let k = 0; k < 3; k++) {
-    const r = R[3 + k], u = R[6 + k];
-    R[3 + k] = r * c + u * sn;
-    R[6 + k] = u * c - r * sn;
-  }
-  left = Float32Array.from(R);
-  return 2;
-}
 
 /** L'élan qui reste après le glissé. Rend true tant qu'il faut redessiner. */
 export function coast(dt) {
   const s = view.spin;
-  if (view.dragging || !s.axis || Math.abs(s.rate) <= 0.02) return false;
-  turn(rodrigues(s.axis, s.rate * dt));
-  s.rate *= Math.exp(-dt / 0.2);
+  if (view.dragging || Math.hypot(s.x, s.y) < 12) return false;
+  nudge(s.x * dt, s.y * dt);
+  const f = Math.exp(-dt / 0.2);
+  s.x *= f; s.y *= f;
   return true;
 }
 
@@ -455,7 +410,7 @@ export const gait = { phase: GAIT_REST, speed: 0, at: 0, dx: 0, dy: 0 };
 
 let gaitPrev = null, gaitT = 0;
 
-/** Une fois par image, APRÈS toutes les rotations. True tant qu'il reste à dessiner. */
+/** Une fois par image, APRÈS tous les déplacements. True tant qu'il reste à dessiner. */
 export function stride(dt) {
   const c = centre();
   if (!gaitPrev) { gaitPrev = c; return false; }

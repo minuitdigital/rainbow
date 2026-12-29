@@ -7,7 +7,7 @@
 // =========================================================================
 
 import { view, faceNorth, centre, sx, sy, simDate,
-         beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
+         beat, beatIdle, pixelCount, loadState, ZMAX, zmin, setZoomTarget, r12 } from './view.js';
 import { ciel, nearestLegend, LEGEND_POINTS } from './sky.js';
 import { flatten, matT, geoVec } from './projection.js';
 import { past, recall, posOf } from './history.js';
@@ -16,6 +16,11 @@ import { evenement, reglage } from './son.js';
 import { dayShift, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
 import { measureRail, ICONS, iconPx, eraseIcon } from './ink.js';
+
+/** ZOOM : à –, la Terre dans une demi-hauteur ; à +, ×32. En progression géométrique. */
+const zoomDe = t => zmin() * Math.pow(ZMAX / zmin(), t);
+/** La position du bouton, de 0 à 100, pour un zoom. */
+export const posZoom = z => 100 * Math.log(z / zmin()) / Math.log(ZMAX / zmin());
 
 const byId = id => document.getElementById(id);
 const root = document.documentElement;
@@ -183,9 +188,8 @@ const KNOBS = {
   's-icon':     { fmt: t => Math.round(t * 100) + ' %',
                   apply: t => { view.look.icon = tween(9, 28, t); repaint(); } },
 
-  // ZOOM : de la carte entière (×1) à ×32, en progression géométrique.
-  's-zoom':     { fmt: t => '×' + Math.pow(ZMAX, t).toFixed(1),
-                  apply: t => { view.anchor = null; setZoomTarget(Math.pow(ZMAX, t)); repaint(); } },
+  's-zoom':     { fmt: t => '×' + zoomDe(t).toFixed(1),
+                  apply: t => { view.anchor = null; setZoomTarget(zoomDe(t)); repaint(); } },
 
   // LE POINT DU RÉTICULE. Zéro : à l'encre (usine). Au-delà, une teinte
   // franche, pour rester visible par-dessus une tache irisée.

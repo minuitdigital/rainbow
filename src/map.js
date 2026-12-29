@@ -44,7 +44,7 @@ function timerRead() {
   timerBusy = false;
 }
 
-const UNIFORMS = ['uRes', 'uScale', 'uOx', 'uRot', 'uDecl', 'uSublon',
+const UNIFORMS = ['uRes', 'uScale', 'uOx', 'uCy', 'uRot', 'uDecl', 'uSublon',
                   'uDetail', 'uSeuil', 'uFranges',
                   'uSat', 'uTache', 'uGrey', 'uPorte', 'uCouloir', 'uBornes', 'uSea', 'uLand',
                   'uOff', 'uField', 'uCar',
@@ -288,6 +288,7 @@ function draw(canvas, sun, off) {
   // Pixels du calque par pixel de page : dpr, réduit par `gls` s'il y a lieu.
   gl.uniform1f(U.uScale, scale() * canvas.width / view.W);
   gl.uniform1f(U.uOx, view.ox * canvas.width / view.W);
+  gl.uniform1f(U.uCy, view.cy);
   gl.uniformMatrix3fv(U.uRot, false, view.R);
   gl.uniform1f(U.uDecl, sun.decl);
   gl.uniform1f(U.uSublon, sun.sublon);

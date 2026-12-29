@@ -7,7 +7,7 @@
 //  qui gênerait un arc disparaît, jamais l'inverse.
 // =========================================================================
 
-import { DEG, RAD, M, fy, fyp, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
+import { DEG, RAD, M, fy, fyp, theta, largeur, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
 import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
 import { zones } from './zones.js';
 import { valueAt, motDe, fondDe } from './carres.js';
@@ -103,7 +103,7 @@ function drawRings(rings, radius, centre, Rt, width, alpha) {
   // Equal Earth déroulée ici : `flatten` allouerait un tableau par point.
   const r0 = Rt[0], r1 = Rt[1], r2 = Rt[2], r3 = Rt[3], r4 = Rt[4],
         r5 = Rt[5], r6 = Rt[6], r7 = Rt[7], r8 = Rt[8];
-  const s = scale(), cxW = view.W / 2 + view.ox, cyH = view.H / 2;
+  const s = scale(), cxW = view.W / 2 + view.ox, cyH = view.H / 2 + view.cy * s;
   const lod = lodFor();
 
   for (const ring of rings) {
@@ -871,7 +871,7 @@ let trKey = '', trLast = null;
 function drawTraits(Rt) {
   if (!view.traits.length) return;
   const { W, H, dpr } = view, last = view.traits[view.traits.length - 1];
-  const key = [...view.R, view.zoom, W, H, view.ox, dpr, view.traits.length,
+  const key = [view.lon, view.cy, view.zoom, W, H, view.ox, dpr, view.traits.length,
                last.pts.length, r12.trait, r12.tour].join();
   if (key !== trKey || last !== trLast) {     // `last` : MAISON a pu tout effacer
     trKey = key; trLast = last;
@@ -929,6 +929,15 @@ export function trace(centre, ouvert) {
     drawRings(COAST.coast, radius, centre, Rt, lw, 0.92);
     drawRings(COAST.lakes, radius, centre, Rt, lw * 0.8, 0.5);
   }
+
+  // Le bord de la Terre ; au-delà, du blanc.
+  ink.beginPath();
+  for (const s of [1, -1]) for (let a = -90; a <= 90; a += 3) {
+    const t = theta(a * s);
+    ink.lineTo(sx(s * Math.PI * largeur(t)), sy(fy(t)));
+  }
+  ink.closePath();
+  ink.strokeStyle = 'rgba(13,16,21,.45)'; ink.lineWidth = 1; ink.stroke();
 
   // Les traits, puis le repère SOUS le piéton : le piéton se tient dessus.
   drawTraits(Rt);
