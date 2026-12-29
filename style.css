@@ -691,10 +691,11 @@ html.formule canvas { filter: grayscale(1); }
 
 /* L'écran de la formule, en mots (formule-mots.html) : un registre centré,
    fond opaque, la carte (en noir et blanc, plus bas) visible tout autour. */
-.fecran { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
-.fbox { width: 72%; background: #ebedf0; }
+.fecran { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; container-type: inline-size;
+  padding: 0 var(--cmd-d, 0px) var(--cmd-b, 0px) var(--cmd-g, 0px); }   /* à côté de COMMANDES, jamais dessous */
+.fbox { width: calc(100% - 32px); max-width: 72vw; background: #ebedf0; }
 .fbox .head { background: #fff; }
-.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: min(22px, 1.6vw); letter-spacing: 0;
+.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: min(22px, 2.15cqi); letter-spacing: 0;
       line-height: 1.9; white-space: nowrap; -webkit-text-stroke: .4px currentColor; }
 .fx .t { padding: 1px 6px; }
 .fx .op { color: var(--ink-soft); }
@@ -704,8 +705,8 @@ html.formule canvas { filter: grayscale(1); }
 .flegende b { font-weight: normal; color: var(--ink); padding: 0 4px; align-self: flex-start; }
 .fecran .rouge { background: #ff5a4e; } .fecran .orange { background: #ff9f1c; }
 .fecran .jaune { background: #ffd60a; } .fecran .vert { background: #2ec27e; }
-@media (max-width: 900px) {
-  .fbox { width: 92%; } .fx { font-size: 16px; white-space: normal; text-align: center; } .flegende { grid-template-columns: repeat(2, 1fr); }
+@container (max-width: 800px) {
+  .fbox { max-width: none; } .fx { font-size: 16px; white-space: normal; text-align: center; } .flegende { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* LA BOÎTE des légendes et des photos (src/boite.js), d'après la planche
@@ -773,74 +774,82 @@ html.formule canvas { filter: grayscale(1); }
   .sheet-inner { padding: 26px 20px 28px; }
 }
 
-/* ===================================================== LA FAUSSE PLAQUE
-   La page sans « ?pi » (src/plaquette.js) : une plaquette d'inox sablé
-   posée sur la carte. 2 × 9 sur ordinateur ; en bas sur téléphone, deux
-   moitiés, une à la fois, et une flèche pour passer de l'une à l'autre. */
-.plaquette {
-  position: fixed;
-  z-index: 3;
+/* ========================================================== COMMANDES
+   La page sans « ?pi » (src/plaquette.js), d'après la planche plaque-web-A.
+   2 × 9 sur ordinateur ; deux moitiés sur téléphone. */
+.cmds {
+  position: fixed; z-index: 3;
   left: calc(16px + env(safe-area-inset-left, 0px));
   top: calc(16px + env(safe-area-inset-top, 0px));
-  width: 330px;
-  font-family: var(--mono);
-  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
-  border-radius: 4px;
-  background-color: #d6d6d3;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"),
-    linear-gradient(160deg, #e2e2df, #cfcfcc 60%, #d8d8d5);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 6px 18px rgba(0, 0, 0, .14);
+  width: 372px;
+  border: 1px solid var(--rule);
+  background: rgba(238, 240, 243, .94);
+  color: #14161a;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
-.plaquette .grip { display: flex; justify-content: center; align-items: center;
-  width: 100%; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
-.plaquette .grip span { width: 36px; height: 3px; border-radius: 2px; background: #8f908e; }
-.plaquette .cells { display: grid; grid-template-rows: repeat(9, auto); grid-auto-flow: column;
-  grid-auto-columns: 1fr; gap: 0 12px; padding: 0 10px 10px; }
-.plaquette.folded .cells { display: none; }
-.plaquette .cell { display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  min-height: 44px; padding: 0 2px 0 4px; border-bottom: 1px solid rgba(70, 72, 74, .22); }
-.plaquette .lab { display: flex; gap: 4px; font-size: 10px; letter-spacing: .02em;
-  color: #55575a; text-shadow: 0 1px 0 rgba(255, 255, 255, .7); white-space: nowrap; }
-.plaquette .lab i { font-style: normal; }
-.plaquette .ctl { display: block; flex: none; padding: 0; border: 0; background: none;
-  cursor: pointer; touch-action: none; outline: none; }
-.plaquette .ctl svg { display: block; width: 100%; height: 100%; overflow: visible; fill: #1d1d1d; }
-.plaquette .ctl .ring { fill: none; stroke: #1d1d1d; stroke-width: 1.5; }
-.plaquette :focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); border-radius: 50%; }
-.plaquette .grip:focus-visible { border-radius: 4px; }
-.plaquette .k { width: 28px; height: 28px; cursor: grab; }
-.plaquette .k:active { cursor: grabbing; }
-.plaquette .k .rot { stroke: #f4f3ef; stroke-width: 2.4; stroke-linecap: round; transform-origin: 18px 18px; }
-.plaquette .p { width: 24px; height: 24px; }
-.plaquette .p:active svg circle:last-child { fill: #3a3a3a; }
-.plaquette .s { width: 36px; height: 18px; }
-.plaquette .s .lev { transition: transform .12s; }
-.plaquette .s.on .lev { transform: translateX(22px); }
-@media (prefers-reduced-motion: reduce) { .plaquette .s .lev { transition: none; } }
-/* La valeur touchée : sous la plaquette (au-dessus sur téléphone). */
-.plaquette .touche { position: absolute; left: 4px; bottom: auto; top: calc(100% + 8px); transform: none; }
-.plaquette.folded .touche { top: calc(100% + 4px); }
-.plaquette .half { display: none; }
-/* La plaquette remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
+.cmds.prise { box-shadow: 0 6px 18px rgba(0, 0, 0, .16); }
+.cmds button { font: inherit; letter-spacing: inherit; color: inherit; padding: 0; border: 0; background: none; cursor: pointer; }
+.cmds .tete { display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 10px;
+  background: rgba(255, 255, 255, .96); border-bottom: 1px solid var(--rule); font-size: 12px; line-height: 16px; letter-spacing: .16em;
+  cursor: grab; touch-action: none; }
+.cmds.prise .tete { cursor: grabbing; }
+.cmds .t { -webkit-text-stroke: .4px currentColor; }
+.cmds .points { width: 22px; height: 8px; background: radial-gradient(circle, #9aa1aa 1.1px, transparent 1.4px) 0 0 / 5.5px 4px; }
+.cmds .r { display: flex; gap: 16px; color: #6f767f; letter-spacing: .05em; }
+/* On touche plus large que le signe. */
+.cmds .r button, .cmds .ctl, .cmds .onglet { position: relative; }
+.cmds .r button::after { content: ""; position: absolute; inset: -6px -8px; }
+.cmds .half { display: none; }
+.cmds .cases { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(9, 42px);
+  column-gap: 16px; padding: 0 10px 6px; }
+.cmds .case { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(20, 22, 26, .1); }
+.cmds .lab { font-size: 11.5px; letter-spacing: .03em; white-space: nowrap; color: #2b2f35; }
+.cmds .ctl { flex: none; width: 28px; height: 28px; touch-action: none; }
+.cmds .ctl::after { content: ""; position: absolute; inset: -7px -8px; }
+.cmds .ctl svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cmds .k { cursor: grab; }
+.cmds .k:active { cursor: grabbing; }
+.cmds .rot, .cmds .lev { transform-origin: 18px 18px; }
+.cmds .p:active svg { filter: brightness(.85); }
+.cmds .lev { transition: transform .12s; }
+.cmds .s.on .lev { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { .cmds .lev { transition: none; } }
+.cmds button:focus-visible { outline: 0; }
+.kbd .cmds button:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+
+/* Repliée : un bouton vertical contre le bord. */
+.cmds .onglet { display: none; }
+.cmds.folded { width: 30px; height: 132px; border: 0; background: none; }
+.cmds.folded .tete, .cmds.folded .cases { display: none; }
+.cmds.folded .onglet { display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  width: 30px; height: 132px; padding: 10px 0; font-size: 12px; line-height: normal; letter-spacing: 0; touch-action: none;
+  background: rgba(255, 255, 255, .97); border: 1px solid #c5cad2; border-left: 0; }
+.cmds.folded.d .onglet { border-left: 1px solid #c5cad2; border-right: 0; }
+.cmds .onglet .t { writing-mode: vertical-rl; letter-spacing: .16em; }
+.cmds .onglet::after { content: ""; position: absolute; inset: 0 -14px 0 0; }
+.cmds.d .onglet::after { inset: 0 0 0 -14px; }
+
+.bord-vert { position: fixed; z-index: 4; top: 0; bottom: 0; left: 0; width: 5px; background: #bcff00; pointer-events: none; }
+.bord-vert.d { left: auto; right: 0; }
+
+/* La valeur touchée : sous la boîte ; au-dessus quand il n'y a plus la place. */
+.cmds .touche { position: absolute; left: 4px; bottom: auto; top: calc(100% + 8px); transform: none; }
+.cmds.bas .touche { top: auto; bottom: calc(100% + 8px); }
+/* Elle remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
 html.commandes .iface-on { display: none; }
 @media (max-width: 700px) {
-  .plaquette { left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
-    top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; }
-  .plaquette .grip { height: 32px; }
-  .plaquette .half { display: grid; place-items: center; position: absolute; top: 0; right: 0;
-    width: 52px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
-  .plaquette .half svg { width: 12px; height: 12px; fill: none; stroke: #55575a; stroke-width: 1.6;
-    stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
-  .plaquette[data-half="2"] .half svg { transform: scaleX(-1); }
-  .plaquette.folded .half { display: none; }
-  .plaquette .cells { grid-template-rows: none; grid-template-columns: 1fr 1fr; grid-auto-flow: row;
-    gap: 0 12px; padding: 0 10px 8px; }
-  .plaquette .cell { order: var(--o); min-height: 48px; }
-  .plaquette[data-half="1"] .cell[data-half="2"],
-  .plaquette[data-half="2"] .cell[data-half="1"] { display: none; }
-  .plaquette .touche { top: auto; bottom: calc(100% + 8px); }
+  .cmds { left: calc(8px + env(safe-area-inset-left, 0px)); top: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); touch-action: none; }
+  .cmds .tete { height: 40px; }
+  .cmds .half { display: block; }
+  .cmds .r button::after { inset: -12px -8px; }
+  .cmds .cases { grid-auto-flow: row; grid-template-rows: none; grid-auto-rows: 48px; }
+  .cmds .case { order: var(--o); }
+  .cmds .ctl::after { inset: -10px -8px; }
+  .cmds[data-half="1"] .case[data-half="2"],
+  .cmds[data-half="2"] .case[data-half="1"] { display: none; }
   html.commandes .plein { display: none; }
   html.commandes .rail { width: 100%; height: auto; max-height: 100%; }
 }
-/* L'écran de la formule couvre tout, sauf la plaquette : FORMULE s'y éteint. */
-html.formule .plaquette { z-index: 55; }
+/* L'écran de la formule couvre tout, sauf COMMANDES : FORMULE s'y éteint. */
+html.formule .cmds { z-index: 55; }
