@@ -83,7 +83,7 @@ function invalidate() {
   if (!rafId) rafId = requestAnimationFrame(frame);
 }
 
-/** Une image de plus tard, la carte au repos : une division, un fondu d'étiquette. */
+/** Une image de plus tard, la carte au repos : le chargement, un fondu d'étiquette. */
 let laterId = 0;
 function later(ms) {
   clearTimeout(laterId);
@@ -157,7 +157,7 @@ function frame(now) {
     const when = simDate();
     const sun = solar(when);
 
-    // À l'arrêt, les pixels se divisent autour du piéton.
+    // À l'arrêt, le détail arrive autour du piéton.
     let wait = 0;
     if (moving) restart(); else wait = divide(now);
     compose();
@@ -245,6 +245,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   initPi(invalidate);
   initSon(ledLevel);
   initBoite(invalidate);
+  window.addEventListener('online', () => { restart(); invalidate(); });   // le réseau revient : on redemande
   window.addEventListener('resize', resize);
   resize();
   plaque.zoom(posZoom(zdepart()));     // toute la Terre d'abord

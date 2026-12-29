@@ -161,9 +161,9 @@ const KNOBS = {
   's-hasard':   { fmt: t => tween(0, 0.01, t).toFixed(4).replace('.', ','),
                   apply: t => { view.look.hasard = tween(0, 0.01, t); repaint(); } },
 
-  // La division des pixels à l'arrêt, du premier au dernier.
-  's-division': { fmt: t => (t * 20).toFixed(1) + ' s',
-                  apply: t => { view.look.division = t * 20; restart(); repaint(); } },
+  // La barre du chargement, à l'arrêt.
+  's-charge':   { fmt: t => (t * 10).toFixed(1).replace('.', ',') + ' s',
+                  apply: t => { view.look.charge = t * 10; restart(); repaint(); } },
 
   // LE COULOIR : écart des points et épaisseur du trait, indépendants.
   // Chiffres valables au monde entier ; de près l'écart s'allonge (uPorte).

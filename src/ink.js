@@ -10,7 +10,7 @@
 import { DEG, RAD, M, fy, fyp, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
 import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
 import { zones } from './zones.js';
-import { valueAt, motDe, fondDe } from './carres.js';
+import { valueAt, motDe, fondDe, signal } from './carres.js';
 import { bordDuMonde } from './formes.js';
 import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
@@ -219,14 +219,15 @@ function place(o, Rt, doux) {
   return o.X >= 0 && o.X <= view.W && o.Y >= 0 && o.Y <= view.H;
 }
 
-function drawCallouts(boxes, Rt) {
+/** `cachee` : l'étiquette qui attend, pendant le chargement. */
+function drawCallouts(boxes, Rt, cachee) {
   const now = performance.now(), doux = 1 - Math.exp(-Math.min(0.1, (now - tEtiq) / 1000) * 9);
   tEtiq = now; glisse = false;
   const libre = boxes.slice(1);                   // tout, sauf le piéton
   const mis = [];
   for (const z of zones) {                        // par ancienneté : l'ordre ne change pas
     const vu = place(z, Rt, doux);
-    if (!vu || !z.num || mis.length >= MAX_CALLOUTS) continue;
+    if (!vu || !z.num || z === cachee || mis.length >= MAX_CALLOUTS) continue;
     if (overlaps([z.X, z.Y, z.X, z.Y], libre)) continue;          // le point est caché
     // Le coin choisi est gardé tant qu'il tient ; au besoin, par-dessus le piéton.
     let c = z.coin, t = c && tient(z, c, boxes);
@@ -323,6 +324,37 @@ function drawHere(cx, num) {
   const x = Math.round(cx - PIETON.w / 2), y = piedsY();
   pastille(x, y, PIETON, num, num + ' %');
   mot(num, x + PIETON.w + MOT, y + PIETON.dy, 'left');
+}
+
+// ------------------------------------------------------ le chargement
+//  À la place du chiffre du piéton : l'antenne, barrée si le réseau manque, puis la
+//  pastille vide qui se remplit. Le chiffre qui revient dit que tout est là.
+
+const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Le piéton, pendant que le détail arrive : une couleur sur deux avec l'encre ; null : l'encre. */
+function couleurPieton(now) {
+  if (signal.phase !== 'antenne' && signal.phase !== 'barre') return null;
+  const n = calme ? 0 : Math.floor((now - signal.debut) / 280);
+  return n % 2 ? null : `rgb(${VIVES[n / 2 % 6]})`;
+}
+
+function drawSignal(cx, now) {
+  const { w, h } = PIETON, x = Math.round(cx - w / 2), y = piedsY(), b = y + h;
+  ink.lineCap = 'butt'; ink.lineJoin = 'miter';
+  if (signal.phase === 'barre') {
+    ink.fillStyle = '#fff'; ink.fillRect(x, y, w, h);
+    ink.fillStyle = NOIR; ink.fillRect(x, y, Math.round(w * signal.p), h);
+    ink.strokeStyle = NOIR; ink.lineWidth = 1; ink.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    return;
+  }
+  const coupee = signal.phase === 'coupee', ondes = coupee || calme ? 3 : 1 + Math.floor((now - signal.depuis) / 260) % 3;
+  for (const [ep, r, c] of [[5, 4, '#fff'], [2, 2.4, NOIR]]) {          // liseré, puis encre
+    ink.strokeStyle = ink.fillStyle = c; ink.lineWidth = ep;
+    ink.beginPath(); ink.arc(cx, b, r, 0, 6.2832); ink.fill();
+    for (let k = 0; k < ondes; k++) { ink.beginPath(); ink.arc(cx, b, 6 + 5 * k, -2.36, -0.78); ink.stroke(); }
+    if (coupee) { ink.beginPath(); ink.moveTo(cx - 12, b - 17); ink.lineTo(cx + 12, b + 4); ink.stroke(); }
+  }
 }
 
 // --------------------------------------------------------- les signes
@@ -564,7 +596,7 @@ function drawWalker(cx, cy, k, phase) {
   // Deux passes : halo blanc, puis encre — lisible par-dessus une tache.
   for (const pass of [0, 1]) {
     const halo = pass === 0;
-    const paint = halo ? 'rgba(255,255,255,0.95)' : 'rgba(20,22,26,0.78)';
+    const paint = halo ? 'rgba(255,255,255,0.95)' : couleurPieton(performance.now()) ?? 'rgba(20,22,26,0.78)';
     ink.lineCap = 'round';
     ink.lineJoin = 'round';
     ink.strokeStyle = paint;
@@ -949,9 +981,11 @@ export function trace(centre, ouvert) {
     [cx - 24 * rk, cy - 28 * rk, cx + Math.max(24 * rk, PIETON.w / 2 + MOT + ink.measureText(motDe(num)).width + 4), piedsY() + PIETON.h + 4],
     ...fixes                                      // le panneau, les commandes
   ];
-  if (!cut.callouts) drawCallouts(boxes, Rt);
+  // Pendant le chargement, l'étiquette de la tache où il se tient attend avec lui.
+  const attend = signal.phase !== null;
+  if (!cut.callouts) drawCallouts(boxes, Rt, attend ? zones.find(z => z.ouv && z.pres < 1) : null);
   drawReticle(cx, cy);
-  drawHere(cx, num);
+  if (attend) drawSignal(cx, performance.now()); else drawHere(cx, num);
   boxes.push(...signs);
   if (!cut.places) drawPlaces(boxes, Rt);
 }

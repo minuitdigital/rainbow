@@ -12,7 +12,7 @@
 // =========================================================================
 
 import { solar, sunElev, meteoAt, legendSquares, chanceAt, SUN_MAX } from './sky.js';
-import { view, couloir, heureNow, wxOn, driftAt } from './view.js';
+import { view, centre, couloir, heureNow, wxOn, driftAt } from './view.js';
 import { wxNote } from './weather.js';
 import { versPixels, valeur, pixSous, casesDe, aRecevoir, recevoir } from './formes.js';
 
@@ -153,18 +153,46 @@ export function fondDe(v) {
   return `rgb(${c.map(a => Math.round(a * 255)).join(' ')})`;
 }
 
-// ----------------------------------------------------------- la division
-// À l'arrêt, les pixels se divisent, près du piéton d'abord. Ce qui est reçu le reste.
+// ---------------------------------------------------------- le chargement
+// À l'arrêt, le détail arrive : un temps, l'antenne, puis la barre, et les pixels
+// se divisent, près du piéton d'abord. Ce qui est reçu le reste.
+// shortcut: la durée est simulée, à remplacer par les vrais octets avec la source en direct (POUR-ORCA §23 D)
 
+const ATTEND = 300, ECOUTE = 1100, COUPEE = 2200, PLEINE = 250;   // ms
+
+/** Ce qui se dessine à la place du chiffre (ink.js) : `phase` null, 'antenne', 'barre'
+ *  ou 'coupee', depuis quand ; `debut` du signal ; `p`, la barre, de 0 à 1. */
+export const signal = { phase: null, depuis: 0, debut: 0, p: 0 };
 let queue = null, since = 0;
 
 /** La carte bouge, ou la durée change : on attendra de nouveau. */
-export const restart = () => { queue = null; };
+export const restart = () => { queue = null; signal.phase = null; };
 
-/** À l'arrêt. Rend le délai avant la prochaine division, en ms, ou 0. */
+function phase(f, now) {
+  if (signal.phase === f) return;
+  if (!signal.phase) signal.debut = now;
+  signal.phase = f; signal.depuis = now;
+}
+
+/** À l'arrêt. Rend le délai avant la prochaine image, en ms, ou 0. */
 export function divide(now) {
-  if (!queue) { queue = aRecevoir(); since = now; }
-  const p = (now - since) / (view.look.division * 1000);
-  while (queue.length && queue[queue.length - 1].at <= p) { recevoir(queue.pop()); recus++; }
-  return queue.length ? 60 : 0;
+  if (!queue) {
+    // Hors du couloir, rien ne peut s'allumer sous le piéton : rien à demander.
+    const h = sunElev(...centre(), sunOf(heureNow())), [lo, hi] = couloir();
+    if (h <= lo || h > hi) return 0;
+    queue = aRecevoir(); since = now; signal.p = 0;
+  }
+  const t = now - since, fini = () => { queue = []; signal.phase = null; return 0; };
+  if (!queue.length && !signal.phase) return 0;
+  if (t < ATTEND) return ATTEND - t;
+  if (t < ATTEND + ECOUTE) { phase('antenne', now); return 60; }
+  if (!navigator.onLine) {
+    phase('coupee', now);
+    return now - signal.depuis > COUPEE ? fini() : 60;
+  }
+  phase('barre', now);
+  const recu = (now - signal.depuis) / (view.look.charge * 1000);
+  signal.p = Math.min(1, recu);
+  while (queue.length && queue[queue.length - 1].at <= recu) { recevoir(queue.pop()); recus++; }
+  return now - signal.depuis > view.look.charge * 1000 + PLEINE ? fini() : 33;
 }

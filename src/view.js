@@ -77,7 +77,7 @@ export const view = {
    *    trait90   la note météo qui vaut 90 (provisoire, ALGORITHME §13)
    *    portee    où s'éteint la tache d'une légende, en degrés depuis le lieu
    *    hasard    part des carrés de 1° (à l'équateur) que tire CHANCE à 100
-   *    division  secondes d'arrêt pour diviser les pixels jusqu'au plus fin
+   *    charge    secondes que met la barre à se remplir, à l'arrêt
    *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
    *           cercle des teintes
@@ -85,7 +85,7 @@ export const view = {
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
           sea: 1, land: 1, seuil: 0, franges: 0, dot: 0,
           sens: 1, milieu: 15, butee: 5, trait90: 0.5,
-          portee: 1.5, hasard: 0.0044, division: 10 },
+          portee: 1.5, hasard: 0.0044, charge: 4.5 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',
