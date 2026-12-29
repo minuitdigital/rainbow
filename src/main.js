@@ -17,6 +17,7 @@ import { initInk, rescale, trace, recordTrait, iconsLive, iconsPopping, halosLiv
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon } from './son.js';
+import { initBoite, pasBoite, ouvert } from './boite.js';
 import { bind } from './chrome.js';
 import { initPlaquette } from './plaquette.js';
 
@@ -138,11 +139,12 @@ function frame(now) {
   const vif = walking || etiqLive() || iconsPopping(), pose = iconsLive() || halosLive();
   const legsOnly = !dirty && !animating;
   if (vif || pose) animating = true;
+  if (pasBoite(dt)) animating = true;                  // la boîte des légendes et des photos
 
   // Icônes et anneaux seuls : vingt images par seconde ; les signes qui respirent :
   // dix. À 60, l'encre entière coûtait 2,5 cœurs du Pi.
   if (legsOnly) {
-    if (vif || now - lastInk >= (pose ? ICON_MS : SIGNE_MS - 20)) { trace(centre()); lastInk = now; }
+    if (vif || now - lastInk >= (pose ? ICON_MS : SIGNE_MS - 20)) { trace(centre(), ouvert()); lastInk = now; }
   }
   else if (dirty || animating) {
     dirty = false;
@@ -171,7 +173,7 @@ function frame(now) {
     const t0 = performance.now();
     paint(glCv, sunOf(heureNow()));
     const t1 = performance.now();
-    trace(c);
+    trace(c, ouvert());
     const t2 = performance.now();
     // En glissé, le panneau (320 points d'historique) suit huit fois par
     // seconde, pas à chaque image ; l'image d'arrêt le remet à jour.
@@ -235,6 +237,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   window.plaque = plaque;
   initPi(invalidate);
   initSon(ledLevel);
+  initBoite(invalidate);
   window.addEventListener('resize', resize);
   resize();
 

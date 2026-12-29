@@ -154,7 +154,7 @@ export function initPlaquette() {
   });
 
   document.body.append(root);
-  document.documentElement.classList.add('plaquette');
+  document.documentElement.classList.add('commandes');
   // L'état peut changer ailleurs (RÉGLAGES de l'admin, touche « i », clic sur
   // la formule) : on redessine après tout geste. Dix-huit dessins, rien.
   for (const ev of ['click', 'input', 'change', 'keydown'])

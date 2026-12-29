@@ -708,6 +708,28 @@ html.formule canvas { filter: grayscale(1); }
   .fbox { width: 92%; } .fx { font-size: 16px; white-space: normal; text-align: center; } .flegende { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* LA BOÎTE des légendes et des photos (src/boite.js), d'après la planche
+   photo-reference. Elle ne prend pas la main : la carte reste saisissable. */
+.bt { position: fixed; z-index: 2; pointer-events: none; color: #14161a; letter-spacing: 0; }
+.bt canvas { position: absolute; left: 0; top: 0; }
+.bt .tx { position: relative; padding: 12px 14px; }
+.bt .nom { font-size: 22px; line-height: 26px; }
+.bt .dit { font-size: 13px; line-height: 18px; margin-top: 4px; }
+.bt .lieu { font-size: 13px; line-height: 18px; }
+.bt .nom ~ .lieu { font-size: 11px; line-height: 16px; margin-top: 8px; }
+.bt .src { font-size: 11px; line-height: 16px; color: #6f767f; }
+.bt .dit + .src { margin-top: 8px; }
+.bt span { white-space: nowrap; }
+.bt i { font-style: normal; visibility: hidden; }
+.bt i.on { visibility: visible; }
+/* Photo verticale : le texte est posé dessus, jamais sur l'arc (« haut », photos.js). */
+.bt.v .tx { position: absolute; left: 0; bottom: 0; width: max-content; max-width: calc(100% - 24px); }
+.bt.v.haut .tx { top: 0; bottom: auto; }
+/* Photo verticale sur téléphone : le texte à droite. */
+.bt.d { display: flex; align-items: flex-end; }
+.bt.d .tx { flex: 1; min-width: 0; padding: 10px 10px 10px 12px; }
+.bt.d .nom { font-size: 18px; line-height: 22px; }
+
 /* Le poème, par-dessus la carte. Il ne prend pas la main. */
 .poeme {
   position: fixed;
@@ -800,7 +822,7 @@ html.formule canvas { filter: grayscale(1); }
 .plaquette.folded .touche { top: calc(100% + 4px); }
 .plaquette .half { display: none; }
 /* La plaquette remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
-html.plaquette .iface-on { display: none; }
+html.commandes .iface-on { display: none; }
 @media (max-width: 700px) {
   .plaquette { left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
     top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; }
@@ -817,8 +839,8 @@ html.plaquette .iface-on { display: none; }
   .plaquette[data-half="1"] .cell[data-half="2"],
   .plaquette[data-half="2"] .cell[data-half="1"] { display: none; }
   .plaquette .touche { top: auto; bottom: calc(100% + 8px); }
-  html.plaquette .plein { display: none; }
-  html.plaquette .rail { width: 100%; height: auto; max-height: 100%; }
+  html.commandes .plein { display: none; }
+  html.commandes .rail { width: 100%; height: auto; max-height: 100%; }
 }
 /* L'écran de la formule couvre tout, sauf la plaquette : FORMULE s'y éteint. */
 html.formule .plaquette { z-index: 55; }

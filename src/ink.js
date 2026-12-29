@@ -34,7 +34,7 @@ let fixes = [];
  *  image (calcul de mise en page). */
 export function measureRail() {
   fixes = [];
-  for (const box of document.querySelectorAll('.rail .box, .plaquette')) {
+  for (const box of document.querySelectorAll('.rail .box, #plaquette, .bt')) {
     const r = box.getBoundingClientRect();
     if (r.width && r.height) fixes.push([r.left, r.top, r.right, r.bottom]);
   }

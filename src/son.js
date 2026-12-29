@@ -315,6 +315,7 @@ const SEUILS = {
   tele:     { niveau: 0.9,  garde: 0 },
   arc:      { niveau: 0.9,  garde: 0 },
   maison:   { niveau: 0.8,  garde: 0, fixe: BANDE_ENVERS },
+  photo:    { niveau: 0.8,  garde: 0 },
   poser:    { niveau: 0.8,  garde: 0, fixe: POSER },
   effacer:  { niveau: 0.8,  garde: 0, fixe: EFFACER },
 };
