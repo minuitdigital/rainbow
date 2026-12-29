@@ -8,6 +8,9 @@
    la garde sans réseau, et la première image n'attend plus Google. */
 @font-face { font-family: "Fragment Mono"; src: url("fonts/FragmentMono-Regular.ttf") format("truetype"); font-display: swap; }
 @font-face { font-family: "Fragment Mono"; font-style: italic; src: url("fonts/FragmentMono-Italic.ttf") format("truetype"); font-display: swap; }
+/* Iosevka, plus serrée et avec un vrai gras : le mot et le détail des étiquettes. */
+@font-face { font-family: Iosevka; src: url("fonts/iosevka-latin-400-normal.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: Iosevka; font-weight: 700; src: url("fonts/iosevka-latin-700-normal.woff2") format("woff2"); font-display: swap; }
 
 :root {
   --paper:     #ffffff;

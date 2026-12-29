@@ -449,28 +449,13 @@ const STRIDE_PX = 26;
 /** Par image. Une téléportation — une pastille cliquée — n'est pas une course. */
 const GAIT_MAX = 58;
 
-// ------------------------------------------------------------- LE CAP
-//  Le piéton reste droit ; l'angle sert à la flèche (drawArrow, ink.js).
-//  C'est le cap de la tête, opposé au déplacement : la flèche en prend
-//  l'envers. Il garde sa dernière valeur à l'arrêt.
-
-/** Vitesse de rattrapage de l'angle, par seconde. Plus bas = plus lourd. */
-const TURN_RATE = 5;
-
-/** En deçà, le déplacement est du bruit et ne dicte aucun cap. */
-const TURN_MIN_PX = 0.6;
-
 /**
  *  phase  où en est la foulée
- *  angle  le cap, pour la flèche
- *  moved  a-t-on déjà marché
+ *  dx dy  le dernier pas, en px, pour le son
  */
-export const gait = { phase: GAIT_REST, angle: 0, moved: false, speed: 0, at: 0, dx: 0, dy: 0 };
+export const gait = { phase: GAIT_REST, speed: 0, at: 0, dx: 0, dy: 0 };
 
-let gaitPrev = null, gaitAim = 0, gaitT = 0;
-
-/** Le plus court chemin d'un angle à l'autre : par la gauche ou la droite. */
-const shortest = a => { a = wrap(a); return a > Math.PI ? a - TAU : a; };
+let gaitPrev = null, gaitT = 0;
 
 /** Une fois par image, APRÈS toutes les rotations. True tant qu'il reste à dessiner. */
 export function stride(dt) {
@@ -494,9 +479,6 @@ export function stride(dt) {
 
   if (moving) {
     gait.phase = wrap(gait.phase + d / STRIDE_PX * Math.PI);
-
-    // (dx, dy) est là où nous allons ; la tête vise l'opposé, d'où le signe.
-    if (d > TURN_MIN_PX) { gaitAim = Math.atan2(-dx, dy); gait.moved = true; }
   } else {
     // Arrêté, il finit son pas : la phase avance vers le repos, jamais en arrière.
     const left = wrap(GAIT_REST - gait.phase);
@@ -506,13 +488,7 @@ export function stride(dt) {
     } else gait.phase = GAIT_REST;
   }
 
-  // Par le plus court chemin : sinon 359° → 0° ferait un tour complet.
-  const off = shortest(gaitAim - gait.angle);
-  gait.angle = wrap(gait.angle + off * (1 - Math.exp(-dt * TURN_RATE)));
-
-  return moving
-      || wrap(GAIT_REST - gait.phase) > 2e-3
-      || Math.abs(off) > 3e-3;
+  return moving || wrap(GAIT_REST - gait.phase) > 2e-3;
 }
 
 /** L'épaisseur du trait de côte, en pixels de page : plus gras de près. */

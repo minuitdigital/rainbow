@@ -110,16 +110,8 @@ function nearestCity(lo, la, maxTier, maxKm) {
   return { i: best, km: Math.acos(Math.min(1, bd)) * RE };
 }
 
-// Élision : « d'Oulan-Oudé ». Pas de « y » : « de York ».
-const VOWEL = /^[aeiouàâäéèêëîïôöùûü]/i;
-const de = name => (VOWEL.test(name) ? "d'" : 'de ') + name;
-
-/** « à 185 km d'Oulan-Oudé, Russie », ou rien s'il n'y a personne. */
-export function placeLine(lon, lat, zoom) {
+/** La ville la plus proche et sa distance, ['Omaha', '105 km'], ou null à plus de 300 km. */
+export function cityLine(lon, lat, zoom) {
   const c = nearestCity(lon, lat, zoom >= 9 ? 5 : 4, 300);
-  if (!c) return '';
-  const where = CITY.name[c.i] + (CITY.ctry[c.i] ? ', ' + CITY.ctry[c.i] : '');
-  if (c.km < 9) return 'à ' + where;
-  return 'à ' + Math.max(5, Math.round(c.km / 5) * 5) + ' km '
-       + de(CITY.name[c.i]) + (CITY.ctry[c.i] ? ', ' + CITY.ctry[c.i] : '');
+  return c && [CITY.name[c.i], c.km < 9 ? '< 10 km' : Math.round(c.km / 5) * 5 + ' km'];
 }

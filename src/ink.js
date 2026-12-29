@@ -7,12 +7,11 @@
 //  qui gênerait un arc disparaît, jamais l'inverse.
 // =========================================================================
 
-import { DEG, RAD, M, fy, fyp, clamp1, flatten, matT, geoVec, angDist } from './projection.js';
-import { arcLevel } from './son.js';
+import { DEG, RAD, M, fy, fyp, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
 import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
 import { zones } from './zones.js';
-import { valueAt, motDe } from './carres.js';
-import { CITY, tierAt, placeLine } from './ground.js';
+import { valueAt, motDe, fondDe } from './carres.js';
+import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
 import { COAST } from '../data/coast.js';
 
@@ -22,30 +21,21 @@ let ink = null;
 
 export function initInk(canvas) {
   ink = canvas.getContext('2d');
-  // Le canevas ne charge pas une police de lui-même : Fragment Mono (texte près d'un haut lieu).
-  document.fonts?.load('16px "Fragment Mono"').catch(() => {});
+  // Le canevas ne charge pas une police de lui-même.
+  for (const p of ['16px "Fragment Mono"', '13px Iosevka', 'bold 13px Iosevka']) document.fonts?.load(p).catch(() => {});
   return ink;
 }
 
-/**
- * L'emprise du panneau, en pixels d'écran : aucune étiquette n'y est écrite.
- * Mesurée par redimensionnement, pas par image (calcul de mise en page).
- */
-let railBox = null;
+/** Les boîtes posées sur la carte, en pixels d'écran : aucune étiquette n'y est écrite. */
+let fixes = [];
 
-/**
- * L'union des BOÎTES, pas la colonne (toujours pleine hauteur). À rappeler
- * quand un registre se plie ou se déplie.
- */
+/** À chaque balayage, et quand une boîte se plie ou se déplace ; pas à chaque
+ *  image (calcul de mise en page). */
 export function measureRail() {
-  railBox = null;
-  for (const box of document.querySelectorAll('.rail .box')) {
+  fixes = [];
+  for (const box of document.querySelectorAll('.rail .box, .plaquette')) {
     const r = box.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
-    railBox = railBox
-      ? [Math.min(railBox[0], r.left), Math.min(railBox[1], r.top),
-         Math.max(railBox[2], r.right), Math.max(railBox[3], r.bottom)]
-      : [r.left, r.top, r.right, r.bottom];
+    if (r.width && r.height) fixes.push([r.left, r.top, r.right, r.bottom]);
   }
 }
 
@@ -146,141 +136,192 @@ function drawRings(rings, radius, centre, Rt, width, alpha) {
 }
 
 // ------------------------------------------------------- les étiquettes
+//  Le chiffre, noir sur la couleur de son carré ; le mot à côté. Le détail
+//  s'ouvre au-dessus quand le piéton approche ; la pastille, elle, ne bouge
+//  pas (POUR-ORCA §22). Pixels de page.
 
-// Arc dessiné à la main, en gris. Quatre bandes espacées : l'écart doit
-// rester supérieur à l'épaisseur du trait, sinon elles se referment.
-const ARC = ['#14171c', '#474e57', '#7a818b', '#adb4be'];
-const GLYPH = 24;
+const ENCRE = '#14171c', NOIR = '#0d1015';
+const DETAIL = 'Iosevka, ' + FACE;
+const PASTILLE = { w: 62, h: 25, corps: 18, dy: 19, point: 3 };
+const PETITE   = { w: 27, h: 17, corps: 12, dy: 13, point: 2 };
+const PIETON   = { w: 41, h: 17, corps: 12, dy: 13 };
+const BIAIS = 22, PLAT = 12, MOT = 6;      // la flèche : 45°, puis à plat ; le mot, à 6 px
+const COINS = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
 const MAX_CALLOUTS = 8;
-
-function arcGlyph(cx, by) {
-  ink.lineCap = 'butt';
-  ink.strokeStyle = 'rgba(255,255,255,0.95)';
-  ink.lineWidth = 13;
-  ink.beginPath(); ink.arc(cx, by, 5.8, Math.PI, 0); ink.stroke();
-  ink.lineWidth = 1.25;
-  for (let i = 0; i < ARC.length; i++) {
-    ink.strokeStyle = ARC[i];
-    ink.beginPath();
-    ink.arc(cx, by, 9.4 - i * 2.5, Math.PI, 0);
-    ink.stroke();
-  }
-}
 
 const overlaps = (box, boxes) => {
   for (const b of boxes)
     if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return true;
   return false;
 };
+const dedans = (b, m) => b[0] >= m && b[1] >= m && b[2] <= view.W - m && b[3] <= view.H - m;
 
-/**
- * Une étiquette : chiffre et durée, phrase, lieu. Première des quatre
- * diagonales qui tient sans chevaucher ; sinon false, et elle est abandonnée.
- */
-function drawCallout(x, y, l1, l2, l3, alpha, boxes) {
-  ink.font = `12px ${FACE}`;
-  const t1 = ink.measureText(l1).width;
-  ink.font = `italic 10px ${FACE}`;
-  const w2 = ink.measureText(l2).width;
-  ink.font = `9px ${FACE}`;
-  const w3 = l3 ? ink.measureText(l3).width : 0;
+let glisse = false, tEtiq = 0;
+/** Vrai tant qu'une étiquette glisse : la boucle doit tourner. */
+export const etiqLive = () => glisse;
 
-  const tw = Math.max(t1 + GLYPH, w2, w3), LEAD = 17, BAR = Math.max(62, tw + 8);
-  const TOP = l3 ? 46 : 34;        // la ligne de lieu pousse la boîte d'un cran
-
-  let dx = 1, dy = -1, ok = false;
-  for (const [cx, cy] of [[1,-1], [-1,-1], [1,1], [-1,1]]) {
-    const ex = x + cx * LEAD, bx = ex + cx * BAR, by = y + cy * LEAD;
-    const box = [Math.min(ex, bx) - 4, by - TOP, Math.max(ex, bx) + 4, by + 6];
-    if (box[0] < 6 || box[2] > view.W - 6 || box[1] < 6 || box[3] > view.H - 6) continue;
-    if (overlaps(box, boxes)) continue;
-    dx = cx; dy = cy; boxes.push(box); ok = true; break;
+/** Du point au milieu du côté : 45°, puis l'horizontale. Liseré blanc, puis encre. */
+function fleche(x, y, x0, y0, f) {
+  const yb = Math.round(y0 + f.h / 2), s = x0 + f.w / 2 > x ? 1 : -1, xb = s > 0 ? x0 : x0 + f.w;
+  const xc = s > 0 ? Math.min(xb, x + Math.abs(yb - y)) : Math.max(xb, x - Math.abs(yb - y));
+  ink.lineCap = 'butt'; ink.lineJoin = 'miter';
+  for (const [c, w] of [['rgba(255,255,255,.95)', 4], [ENCRE, 1.5]]) {
+    ink.strokeStyle = c; ink.lineWidth = w;
+    ink.beginPath(); ink.moveTo(x, y); ink.lineTo(xc, yb); ink.lineTo(xb, yb); ink.stroke();
   }
-  if (!ok) return false;
-
-  const ex = x + dx * LEAD, ey = y + dy * LEAD, bx = ex + dx * BAR;
-  ink.globalAlpha = alpha;
-
-  ink.lineCap = 'butt';
-  ink.strokeStyle = 'rgba(20,22,26,0.78)';
-  ink.lineWidth = 1;
-  ink.beginPath();
-  ink.moveTo(x + dx * 4, y + dy * 4);
-  ink.lineTo(ex, ey);
-  ink.lineTo(bx, ey);
-  ink.stroke();
-
-  ink.fillStyle = 'rgba(14,17,22,0.95)';
-  ink.beginPath(); ink.arc(x, y, 2.1, 0, 6.2832); ink.fill();
-
-  ink.textBaseline = 'alphabetic';
-  ink.lineJoin = 'round';
-  const tx = ex + dx * 3;
-  const y1 = ey - (l3 ? 30 : 18), y2 = ey - (l3 ? 18 : 6), y3 = ey - 6;
-
-  // Un halo blanc : le texte doit rester lisible par-dessus une tache.
-  const halo = (txt, px, py) => {
-    ink.strokeStyle = 'rgba(255,255,255,0.95)';
-    ink.lineWidth = 4;
-    ink.strokeText(txt, px, py);
-  };
-
-  ink.font = `12px ${FACE}`;
-  ink.textAlign = dx > 0 ? 'left' : 'right';
-  arcGlyph(dx > 0 ? tx + 11 : tx - t1 - 12, y1);
-  const lx = dx > 0 ? tx + GLYPH : tx;
-  halo(l1, lx, y1);
-  ink.fillStyle = '#0d1015';
-  ink.fillText(l1, lx, y1);
-
-  ink.font = `italic 10px ${FACE}`;
-  halo(l2, tx, y2);
-  ink.fillStyle = '#565d66';
-  ink.fillText(l2, tx, y2);
-
-  if (l3) {
-    ink.font = `9px ${FACE}`;
-    halo(l3, tx, y3);
-    ink.fillStyle = '#8c939d';
-    ink.fillText(l3, tx, y3);
+  for (const [c, r] of [['#fff', f.point + 1.5], [ENCRE, f.point]]) {
+    ink.fillStyle = c;
+    ink.beginPath(); ink.arc(x, y, r, 0, 6.2832); ink.fill();
   }
+}
 
-  ink.globalAlpha = 1;
-  return true;
+/** Le rectangle et son chiffre. */
+function pastille(x, y, f, num, texte) {
+  ink.fillStyle = fondDe(num / 100); ink.fillRect(x, y, f.w, f.h);
+  ink.strokeStyle = ENCRE; ink.lineWidth = 1; ink.lineJoin = 'miter';
+  ink.strokeRect(x + .5, y + .5, f.w - 1, f.h - 1);
+  ink.fillStyle = NOIR; ink.font = `${f.corps}px ${FACE}`;
+  ink.textAlign = 'center'; ink.textBaseline = 'alphabetic';
+  ink.fillText(texte, x + f.w / 2, y + f.dy);
+}
+
+const gras = () => { ink.font = `bold 13px ${DETAIL}`; };
+function mot(num, x, y, align) {
+  gras(); ink.fillStyle = NOIR; ink.textAlign = align; ink.textBaseline = 'alphabetic';
+  ink.fillText(motDe(num), x, y);
+}
+
+/** L'emprise de la pastille et de son mot pour un coin, si elle tient ; sinon null. */
+function tient(z, c, boxes) {
+  const x = c[0] > 0 ? z.X + BIAIS + PLAT : z.X - BIAIS - PLAT - PASTILLE.w, y = z.Y + c[1] * BIAIS - PASTILLE.h / 2;
+  gras();
+  const m = MOT + ink.measureText(motDe(z.num)).width;
+  const b = [x - 5 - (c[0] < 0 ? m : 0), y - 5, x + PASTILLE.w + 5 + (c[0] > 0 ? m : 0), y + PASTILLE.h + 5];
+  return dedans(b, 4) && !overlaps(b, boxes) ? { x, y, b } : null;
+}
+
+/** L'écart de la pastille à son point rejoint (ox, oy) en douceur. */
+function suit(o, ox, oy, doux) {
+  if (o.dx == null) { o.dx = ox; o.dy = oy; return; }
+  o.dx += (ox - o.dx) * doux; o.dy += (oy - o.dy) * doux;
+  if (Math.abs(ox - o.dx) + Math.abs(oy - o.dy) > 0.3) glisse = true; else { o.dx = ox; o.dy = oy; }
+}
+
+/** Le point glisse vers sa cible ; false s'il n'est pas à l'écran. */
+function place(o, Rt, doux) {
+  const dl = wrap180(o.tlon - o.lon), da = o.tlat - o.lat;
+  if (Math.abs(dl) + Math.abs(da) > 0.02) { o.lon = wrap180(o.lon + dl * doux); o.lat += da * doux; glisse = true; }
+  else { o.lon = o.tlon; o.lat = o.tlat; }
+  const f = flatten(Rt, geoVec(o.lon, o.lat));
+  o.X = Math.abs(f[2]) > 179.1 ? -999 : sx(f[0]); o.Y = sy(f[1]);
+  return o.X >= 0 && o.X <= view.W && o.Y >= 0 && o.Y <= view.H;
 }
 
 function drawCallouts(boxes, Rt) {
-  const all = [];
-  for (const z of zones) {
-    const f = flatten(Rt, geoVec(z.lon, z.lat));
-    if (Math.abs(f[2]) > 179.1) continue;           // derrière la coupure
-    const X = sx(f[0]), Y = sy(f[1]);
-    if (X < -40 || X > view.W + 40 || Y < -40 || Y > view.H + 40) continue;
-    all.push({ X, Y, a: z.a, e: z.est, ph: z.phrase, lon: z.lon, lat: z.lat });
+  const now = performance.now(), doux = 1 - Math.exp(-Math.min(0.1, (now - tEtiq) / 1000) * 9);
+  tEtiq = now; glisse = false;
+  const libre = boxes.slice(1);                   // tout, sauf le piéton
+  const mis = [];
+  for (const z of zones) {                        // par ancienneté : l'ordre ne change pas
+    const vu = place(z, Rt, doux);
+    if (!vu || !z.num || mis.length >= MAX_CALLOUTS) continue;
+    if (overlaps([z.X, z.Y, z.X, z.Y], libre)) continue;          // le point est caché
+    // Le coin choisi est gardé tant qu'il tient ; au besoin, par-dessus le piéton.
+    let c = z.coin, t = c && tient(z, c, boxes);
+    if (!t) for (const d of COINS) if ((t = tient(z, d, boxes))) { c = d; break; }
+    if (!t && z.coin) { c = z.coin; t = tient(z, c, libre); }
+    if (!t) { z.coin = null; z.dx = null; continue; }
+    z.coin = c;
+    boxes.push(t.b); libre.push(t.b);
+    suit(z, t.x - z.X, t.y - z.Y, doux);
+    mis.push(z);
   }
-  all.sort((a, b) => b.e.v - a.e.v);
-
-  let n = 0;
-  for (const c of all) {
-    if (n >= MAX_CALLOUTS) break;
-    // Trop près d'une boîte occupée : on n'essaie même pas.
-    let near = false;
-    for (const b of boxes) {
-      const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-      if (Math.hypot(cx - c.X, cy - c.Y) < 96) { near = true; break; }
-    }
-    if (near) continue;
-
-    const pct = Math.round(c.e.v * 100) + ' %  ' + motDe(c.e.v * 100);
-    const dur = c.e.min == null ? ''
-      : c.e.min >= 90 ? '  ·  ' + Math.round(c.e.min / 60 * 10) / 10 + ' h'
-      : '  ·  ' + Math.round(c.e.min) + ' min';
-
-    if (drawCallout(c.X, c.Y, pct + dur, c.ph,
-                    placeLine(c.lon, c.lat, view.zoom), c.a, boxes)) n++;
-  }
+  for (const z of mis) etiquette(z, boxes);
+  for (const z of mis) for (const o of z.sub || []) if (o && place(o, Rt, doux)) petite(o, z, boxes, doux);
+  ink.globalAlpha = 1;
 }
 
+function etiquette(z, boxes) {
+  const x = Math.round(z.X), y = Math.round(z.Y), x0 = Math.round(z.X + z.dx), y0 = Math.round(z.Y + z.dy), s = z.coin[0];
+  boxes.push([x - 8, y - 8, x + 8, y + 8]);
+  ink.globalAlpha = z.a;
+  fleche(x, y, x0, y0, PASTILLE);
+  if (z.ouv) detail(z, x0, y0, boxes);
+  pastille(x0, y0, PASTILLE, z.num, z.num + ' %');
+  mot(z.num, s > 0 ? x0 + PASTILLE.w + MOT : x0 - MOT, y0 + 17, s > 0 ? 'left' : 'right');
+}
+
+/** La moyenne ou la basse : un chiffre seul, là où il y a la place. */
+function petite(o, z, boxes, doux) {
+  const f = PETITE;
+  const pose = ([cx, cy, L]) => [cx > 0 ? o.X + L + 8 : o.X - L - 8 - f.w, o.Y + cy * L - f.h / 2];
+  const va = c => { const [x, y] = pose(c), t = [x - 3, y - 3, x + f.w + 3, y + f.h + 3]; return dedans(t, 4) && !overlaps(t, boxes); };
+  if (!o.coin || !va(o.coin)) {
+    o.coin = null;
+    for (const L of [16, 28, 42]) for (const c of COINS) if (!o.coin && va([...c, L])) o.coin = [...c, L];
+  }
+  if (!o.coin || !o.num) return;
+  const [ox, oy] = pose(o.coin);
+  suit(o, ox - o.X, oy - o.Y, doux);
+  const x = Math.round(o.X + o.dx), y = Math.round(o.Y + o.dy);
+  ink.globalAlpha = o.a * z.a;
+  fleche(Math.round(o.X), Math.round(o.Y), x, y, f);
+  pastille(x, y, f, o.num, '' + o.num);
+  boxes.push([x - 3, y - 3, x + f.w + 3, y + f.h + 3]);
+}
+
+const CAP = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+
+/** Arrondie à 5 min ; au-delà de 90 min, à 10. */
+function duree(m) {
+  m = m < 90 ? Math.max(5, Math.round(m / 5) * 5) : Math.round(m / 10) * 10;
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '');
+}
+
+/** Deux lignes au plus : [flèche] NE [horloge] 55 min, puis [repère] Omaha 105 km. */
+function detail(z, x0, y0, boxes) {
+  const l = [], ville = cityLine(z.tlon, z.tlat, view.zoom);
+  if (z.dir != null) l.push([['cap', CAP[z.dir], 1], ...(z.min == null ? [] : [['heure', duree(z.min), 1]])]);
+  if (ville) l.push([['lieu', ville[0], 0], ['', ville[1], 1]]);
+  if (!l.length) return;
+  const police = g => { ink.font = `${g ? 'bold ' : ''}13px ${DETAIL}`; };
+  const larg = l.map(L => L.map(([ic, t, g]) => { police(g); return (ic ? 14 : 0) + ink.measureText(t).width + (ic === 'lieu' ? 6 : 10); }));
+  const w = Math.ceil(Math.max(...larg.map(a => a.reduce((p, q) => p + q, -10)))), h = l.length * 16 + 5;
+  const bas = z.coin[1] > 0 ? y0 + PASTILLE.h + h < view.H - 6 : y0 - h < 6;
+  const X0 = Math.max(6, Math.min(view.W - 6 - w, z.coin[0] > 0 ? x0 : x0 + PASTILLE.w - w));
+  const Y0 = bas ? y0 + PASTILLE.h + 2 : y0 - h;
+  ink.textAlign = 'left'; ink.textBaseline = 'alphabetic';
+  ink.strokeStyle = ink.fillStyle = ENCRE; ink.lineWidth = 1.5; ink.lineCap = ink.lineJoin = 'round';
+  l.forEach((L, i) => {
+    let x = X0;
+    const y = Y0 + 12 + i * 16;
+    L.forEach(([ic, t, g], n) => {
+      const cx = x + 5, cy = y - 4;
+      ink.beginPath();
+      if (ic === 'cap') {
+        ink.save(); ink.translate(cx, cy); ink.rotate(z.dir * Math.PI / 4);
+        ink.moveTo(0, 5); ink.lineTo(0, -5); ink.moveTo(-3.5, -1.5); ink.lineTo(0, -5); ink.lineTo(3.5, -1.5);
+        ink.stroke(); ink.restore();
+      } else if (ic === 'heure') {
+        ink.arc(cx, cy, 4.6, 0, 6.2832); ink.moveTo(cx, cy - 2.6); ink.lineTo(cx, cy); ink.lineTo(cx + 2, cy + 1); ink.stroke();
+      } else if (ic === 'lieu') {
+        ink.arc(cx, cy - 1.5, 3.4, Math.PI * .85, Math.PI * .15); ink.lineTo(cx, cy + 5); ink.closePath(); ink.stroke();
+        ink.beginPath(); ink.arc(cx, cy - 1.6, 1, 0, 6.2832); ink.fill();
+      }
+      police(g); ink.fillText(t, x + (ic ? 14 : 0), y);
+      x += larg[i][n];
+    });
+  });
+  boxes.push([X0 - 5, Y0 - 5, X0 + w + 5, Y0 + h + 5]);
+}
+
+/** Le chiffre du piéton, sous ses pieds, et son mot. Suit chaque image. */
+const piedsY = () => Math.round(view.H / 2 + 8 * view.look.icon / GLYPH_PX);
+function drawHere(cx, num) {
+  const x = Math.round(cx - PIETON.w / 2), y = piedsY();
+  pastille(x, y, PIETON, num, num + ' %');
+  mot(num, x + PIETON.w + MOT, y + PIETON.dy, 'left');
+}
 
 // ----------------------------------------------------- les hauts lieux
 // Muets de loin, ils disent leur nom en s'approchant, puis la croyance.
@@ -292,9 +333,7 @@ const LEG_SAY_ZOOM  = 5;
 // l'échelle par `view.look.icon`.
 const GLYPH_PX = 15;
 
-// Les six couleurs du petit arc (son). Les grains et le trait prennent
-// celles du proto 1.2, fondues de l'une à l'autre.
-const BANDS = ['#e23b3b', '#f08a24', '#f2c53d', '#47a95f', '#3a7bd5', '#7a4cc4'];
+// Les six couleurs de l'arc, fondues de l'une à l'autre.
 const ARC6 = [[232, 66, 59], [243, 154, 43], [242, 212, 58], [73, 179, 91], [47, 127, 208], [122, 75, 176]];
 
 /** t de 0 (rouge) à 1 (violet), fondu entre les six. */
@@ -397,9 +436,6 @@ function wrapText(t, max) {
 // l'ancien soit effacé.
 const tw = { l: null, n: 0 };
 
-/** L'emprise de ce texte à la dernière image, ou null. */
-let nearBox = null;
-
 /** Vrai tant qu'un texte de haut lieu est à l'écran : la boucle doit tourner. */
 export const typeLive = () => tw.l !== null;
 
@@ -441,7 +477,7 @@ function drawNear(near, p, Rt, boxes, dt, now) {
     ys = y + sp * 1.7 + lines.length * sp * 1.3 + 4;
     say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
   }
-  boxes.push(nearBox = [x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
+  boxes.push([x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
 }
 
 function drawLegends(boxes, Rt) {
@@ -958,49 +994,8 @@ const WALKER_SCALE = 1.25;
 /** Du sommet de la tête au sol, en unités de la figure. */
 const WALKER_H = -(WALKER_HEAD[1] - WALKER_HEAD[2]);
 
-// LA FLÈCHE tourne autour du piéton et dit où l'on va, au cap de
-// `gait.angle`. Absente avant le premier pas ; garde ensuite le dernier cap.
-function drawArrow(cx, cy, S) {
-  if (!gait.moved) return;
-  // gait.angle est le cap de la TÊTE, opposé au déplacement : (−sin, cos).
-  const a = gait.angle, ux = -Math.sin(a), uy = Math.cos(a);
-  const ox = cx, oy = cy - S / 2;               // le milieu de la figure
-  const r = S * 0.85, L = S * 0.32, W = S * 0.22;
-  const tx = ox + ux * (r + L / 2), ty = oy + uy * (r + L / 2);
-  const bx = ox + ux * (r - L / 2), by = oy + uy * (r - L / 2);
-  ink.beginPath();
-  ink.moveTo(tx, ty);
-  ink.lineTo(bx - uy * W, by + ux * W);
-  ink.lineTo(bx + uy * W, by - ux * W);
-  ink.closePath();
-  ink.lineJoin = 'round';
-  ink.strokeStyle = 'rgba(255,255,255,0.95)';
-  ink.lineWidth = Math.max(2, S * 0.12);
-  ink.stroke();
-  ink.fillStyle = 'rgba(20,22,26,0.78)';
-  ink.fill();
-}
-
-// LE PETIT ARC autour du point : six anneaux, rouge dehors, dont chacune
-// s'allume avec sa note (src/son.js). Il rend les notes lisibles.
-function drawArc(cx, cy, k) {
-  ink.lineWidth = 1.8 * k;
-  for (let i = 0; i < 6; i++) {
-    const a = arcLevel(i);
-    if (a < 0.01) continue;
-    ink.globalAlpha = a;
-    ink.strokeStyle = BANDS[i];
-    ink.beginPath();
-    ink.arc(cx, cy, (20 - i * 2.2) * k, 0, 6.2832);
-    ink.stroke();
-  }
-  ink.globalAlpha = 1;
-}
-
 function drawReticle(cx, cy) {
   const k = view.look.icon / GLYPH_PX;
-  drawArc(cx, cy, k);
-
   // Un point, sans croix : il marque l'endroit exact sans occuper de direction.
   ink.beginPath();
   ink.arc(cx, cy, 2.4 * k, 0, 6.2832);
@@ -1014,32 +1009,9 @@ function drawReticle(cx, cy) {
                             : `hsl(${Math.round(d * 360)} 78% 44%)`;
   ink.fill();
 
-  // Le piéton fait un quart de plus que les autres icônes ; sa flèche le suit.
+  // Le piéton fait un quart de plus que les autres icônes.
   const S = view.look.icon * WALKER_SCALE;
   drawWalker(cx, cy, S / WALKER_H, gait.phase);
-  drawArrow(cx, cy, S);
-}
-
-/**
- * Le chiffre du carré sous le piéton et son mot, sous ses pieds ; plus bas si
- * le texte d'un haut lieu y est déjà. Rend la boîte.
- */
-function drawHere(cx, cy, [lon, lat]) {
-  const v = Math.round(valueAt(lon, lat) * 100);
-  const text = v + ' %' + (v ? '  ' + motDe(v) : '');
-  ink.font = `12px ${FACE}`;
-  ink.textAlign = 'center';
-  ink.textBaseline = 'top';
-  ink.lineJoin = 'round';
-  ink.strokeStyle = 'rgba(255,255,255,0.95)';
-  ink.lineWidth = 4;
-  const w = ink.measureText(text).width / 2 + 4;
-  let y = cy + 22 * view.look.icon / GLYPH_PX;     // sous le petit arc
-  if (nearBox && overlaps([cx - w, y - 3, cx + w, y + 15], [nearBox])) y = nearBox[3] + 4;
-  ink.strokeText(text, cx, y);
-  ink.fillStyle = '#0d1015';
-  ink.fillText(text, cx, y);
-  return [cx - w, y - 3, cx + w, y + 15];
 }
 
 // --------------------------------------------------------------- la passe
@@ -1066,16 +1038,16 @@ export function trace(centre) {
 
   const cx = W / 2 + view.ox, cy = H / 2;
 
-  // Emprise du réticule : un carré centré, la flèche pouvant tourner tout autour.
-  const rk = view.look.icon / GLYPH_PX;
+  // Emprise du piéton, avec son chiffre et son mot.
+  const rk = view.look.icon / GLYPH_PX, num = Math.round(valueAt(...centre) * 100);
+  gras();
   const boxes = [
-    [cx - 24 * rk, cy - 24 * rk, cx + 24 * rk, cy + 24 * rk]
+    [cx - 24 * rk, cy - 28 * rk, cx + Math.max(24 * rk, PIETON.w / 2 + MOT + ink.measureText(motDe(num)).width + 4), piedsY() + PIETON.h + 4],
+    ...fixes                                      // le panneau, les commandes
   ];
-  if (railBox) boxes.push(railBox);               // le panneau
-  boxes.push(drawHere(cx, cy, centre));
-  nearBox = null;                                 // drawLegends le repose
   if (!cut.callouts) drawCallouts(boxes, Rt);
   drawLegends(boxes, Rt);
   drawReticle(cx, cy);                            // le piéton passe au-dessus des hauts lieux
+  drawHere(cx, num);
   if (!cut.places) drawPlaces(boxes, Rt);
 }

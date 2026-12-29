@@ -16,7 +16,6 @@ const src = rel => readFileSync(join(ROOT, rel), 'utf8');
 const GLSL = src('src/shader.js');
 const SKY  = src('src/sky.js');
 const CAR  = src('src/carres.js');
-const PAN  = src('src/panel.js');
 const PY   = src('build/make_carres.py');
 
 /** Règle : nom, source et motif, deux fois ; les nombres capturés doivent être égaux, dans l'ordre. */
@@ -31,7 +30,15 @@ const RULES = [
 
   ['la force du plus faible carré',
     GLSL, /mix\(([\d.]+), 1\.0, over\) \* uTache/,
-    PAN,  /\(([\d.]+) \+ 0\.70 \* Math\.min\(1, \(v - s\)/],
+    CAR,  /\(([\d.]+) \+ 0\.70 \* Math\.min\(1, \(v - s\)/],
+
+  ['la palette, un tour',
+    GLSL, /over \* ([\d.]+) \+ uFranges;[\s\S]*?cos\(([\d.]+) \* k \+ vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)\)/,
+    CAR,  /over \* ([\d.]+) \+ L\.franges;[\s\S]*?(?=\[(?:[\d.]+), (?:[\d.]+), (?:[\d.]+)\]\.map\(p => 0\.5 \+ 0\.5 \* Math\.cos\(([\d.]+))\[([\d.]+), ([\d.]+), ([\d.]+)\]/],
+
+  ['le plancher de la palette',
+    GLSL, /clamp\(([\d.]+) \+ ([\d.]+) \* c, 0\.0, 1\.0\)/,
+    CAR,  /Math\.min\(1, ([\d.]+) \+ ([\d.]+) \* \(m \+/],
 
   ['la porte',
     SKY, /export const SUN_MAX = ([\d.]+);/,

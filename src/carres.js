@@ -148,16 +148,40 @@ export const valueAt = (lon, lat) => shown[caseAt(lon, lat)] / 100;
 /** Le plus fort de la Terre en ce moment, de 0 à 1. */
 export const strongest = () => top / 100;
 
-/** Les carrés affichés qui valent au moins `min` : { v, lon, lat }, au centre. */
-export function litSquares(min) {
-  const out = [];
-  for (let i = 0; i < N; i++) {
-    if (!shown[i] || shown[i] < min) continue;
-    const s = tailleOf(i), x = i % NX, y = Math.floor(i / NX);
-    if (x % s || y % s) continue;
-    out.push({ v: shown[i] / 100, lon: x - 180 + s / 2, lat: y - 90 + s / 2 });
-  }
-  return out;
+// ------------------------------------------------------------- la couleur
+// MIROIR de src/shader.js, contrôlé par build/check_mirror.mjs : une valeur,
+// une couleur. `v` de 0 à 1 ; rien (0) sous le seuil de l'admin.
+
+/** La force de l'encre : ce que la LED lit aussi. */
+export function peint(v) {
+  const s = view.look.seuil;
+  if (v <= 0 || v < s) return 0;
+  return Math.min(1, (0.30 + 0.70 * Math.min(1, (v - s) / Math.max(1 - s, 1e-3))) * view.look.tache);
+}
+
+/** La couleur peinte sur le papier, [r, v, b] de 0 à 1 ; blanche hors d'une tache ou COULEUR sur –. */
+export function teinte(v) {
+  const L = view.look, force = L.grey > 0.5 ? 0 : peint(v);
+  if (!force) return [1, 1, 1];
+  const over = Math.min(1, (v - L.seuil) / Math.max(1 - L.seuil, 1e-3));
+  let k = over * 0.75 + L.franges;
+  if (view.pal) k = Math.floor(k * view.pal + 0.5) / view.pal;
+  const c = [0, 2.0944, 4.1888].map(p => 0.5 + 0.5 * Math.cos(6.28318 * k + p));
+  const m = (c[0] + c[1] + c[2]) * 0.3333;
+  return c.map(a => {
+    const h = Math.max(0, Math.min(1, 0.10 + 0.90 * (m + (a - m) * L.sat)));
+    return 1 + (h - 1) * force;
+  });
+}
+
+const lum = c => c.map(a => (a <= 0.04045 ? a / 12.92 : ((a + 0.055) / 1.055) ** 2.4))
+  .reduce((s, a, i) => s + a * [0.2126, 0.7152, 0.0722][i], 0);
+
+/** La même, éclaircie jusqu'à ce que le noir s'y lise (contraste 9), pour le fond d'une étiquette. */
+export function fondDe(v) {
+  let c = teinte(v);
+  while ((lum(c) + 0.05) / 0.05 < 9) c = c.map(a => a + (1 - a) * 0.04);
+  return `rgb(${c.map(a => Math.round(a * 255)).join(' ')})`;
 }
 
 // ----------------------------------------------------------- la division

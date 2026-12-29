@@ -11,7 +11,7 @@ import { view, faceNorth, centre, sx, sy, simDate,
 import { SUN_MAX, openFor, nearestLegend, LEGEND_POINTS } from './sky.js';
 import { flatten, matT, geoVec } from './projection.js';
 import { past, recall, posOf, AGE_MAX } from './history.js';
-import { plusFort, restart, strongest, valueAt } from './carres.js';
+import { plusFort, restart, strongest, valueAt, peint } from './carres.js';
 import { evenement, reglage } from './son.js';
 import { dayShift, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
@@ -1063,12 +1063,7 @@ function arcEnCiel() {
 
 // LA LED du tableau (src/pi.js) : ce que la carte montre sous le piéton,
 // rapporté au point le plus fort de la Terre. Papier = éteinte ;
-// sur le point le plus fort = pleine. MIROIR de src/shader.js : seuil, puis force.
-const peint = v => {
-  const s = view.look.seuil;
-  if (v <= 0 || v < s) return 0;
-  return Math.min(1, (0.30 + 0.70 * Math.min(1, (v - s) / Math.max(1 - s, 1e-3))) * view.look.tache);
-};
+// sur le point le plus fort = pleine (`peint`, carres.js).
 export function ledLevel() {
   const top = peint(strongest());
   return top > 0 ? Math.min(1, peint(hereIdx) / top) : 0;

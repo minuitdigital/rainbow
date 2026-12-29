@@ -13,10 +13,10 @@ import { solar } from './sky.js';
 import { compose, divide, restart, sunOf } from './carres.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadSquares, profileShader } from './map.js';
-import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive, typeLive } from './ink.js';
+import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive, typeLive, etiqLive, measureRail } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
-import { initSon, arcActive } from './son.js';
+import { initSon } from './son.js';
 import { bind } from './chrome.js';
 import { initPlaquette } from './plaquette.js';
 
@@ -133,9 +133,9 @@ function frame(now) {
 
   // Le piéton seul (il finit son pas après un glissé) ne redessine que
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
-  // Le petit arc (son), les grains des hauts lieux et les icônes de REPÈRE
+  // Une étiquette qui glisse, les grains des hauts lieux et les icônes de REPÈRE
   // ne redessinent, eux aussi, que l'encre.
-  const sounding = arcActive() || iconsPopping(), grainy = grainsLive() || iconsLive() || halosLive() || typeLive();
+  const sounding = etiqLive() || iconsPopping(), grainy = grainsLive() || iconsLive() || halosLive() || typeLive();
   const legsOnly = (walking || sounding || grainy) && !dirty && !animating;
   if (walking || sounding || grainy) animating = true;
 
@@ -159,6 +159,7 @@ function frame(now) {
     // le tracé suit chaque image, les points étant rangés en géographique.
     if (now - lastScan > rig().scanMs) {
       lastScan = now;
+      measureRail();
       fading = scan(sun);
     }
     if (fading) wait = Math.min(wait || Infinity, rig().scanMs);
@@ -228,7 +229,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   // La plaque, appelable par le Pi : window.plaque.maison(), .meteo(40)…
   window.plaque = plaque;
   initPi(invalidate);
-  initSon(ledLevel, () => { if (!rafId) rafId = requestAnimationFrame(frame); });
+  initSon(ledLevel);
   window.addEventListener('resize', resize);
   resize();
 
