@@ -8,9 +8,9 @@
 
 import { view, faceNorth, centre, sx, sy, simDate,
          beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
-import { SUN_MAX, openFor, nearestLegend, LEGEND_POINTS } from './sky.js';
+import { ciel, nearestLegend, LEGEND_POINTS } from './sky.js';
 import { flatten, matT, geoVec } from './projection.js';
-import { past, recall, posOf, AGE_MAX } from './history.js';
+import { past, recall, posOf } from './history.js';
 import { plusFort, restart, strongest, valueAt, peint } from './carres.js';
 import { evenement, reglage } from './son.js';
 import { dayShift, weatherInfo } from './weather.js';
@@ -62,6 +62,7 @@ function showBelief() {
 // niveaux. Un parent replié cache ses enfants sans toucher à leur état.
 const FOLDS = [
   ['pli-est',        'corps-est',        true ],
+  ['pli-hel',        'corps-hel',        true ],
   ['pli-croy',       'corps-croy',       true ],
   ['pli-leg',        'corps-leg',        false],
   ['pli-reg',        'corps-reg',        false],
@@ -191,7 +192,7 @@ const KNOBS = {
   's-point':    { fmt: t => (t <= 0.02 ? 'encre' : Math.round(t * 360) + '°'),
                   apply: t => { view.look.dot = t; repaint(); } },
 
-  // LA VITESSE, en dev seulement : cinq décades. En météo elle s'éteint
+  // LA VITESSE, en dev seulement : cinq décades. En météo elle se cache
   // et c'est Temps qui dit quand.
   's-time':     { fmt: t => (t <= 0 ? 'figé'
                              : '×' + Math.round(Math.pow(10, t * 5)).toLocaleString('fr-FR')),
@@ -240,8 +241,8 @@ function showRig() {
 
 // ================================================================ L'HORLOGE
 // L'heure et la pluie vont ensemble : dev (temps inventé, pluie simulée)
-// ou météo (temps réel, vraie prévision). `clockWanted` est le choix
-// mémorisé ; la page reste en dev tant que data/carres.png n'est pas là.
+// ou météo (temps réel, vraie prévision). La page part toujours en météo, sans
+// se souvenir de dev ; elle y reste seulement tant que data/carres.png manque.
 
 let clockWanted = 'meteo';
 
@@ -274,8 +275,7 @@ function showTemps() {
     byId('t-' + k).disabled = !met;
     byId('l-' + k).classList.toggle('off', !met);
   }
-  byId('s-time').disabled = met;
-  byId('l-time').classList.toggle('off', met);
+  byId('s-time').closest('.dial').hidden = met;        // Vitesse : l'horloge dev seulement
   repaint();
   saveKnobs();
 }
@@ -486,12 +486,12 @@ const NOTES = {
   },
   panel: {
     nom: 'panneau',
-    quoi: 'Les deux graphes, et les vingt-quatre heures passées sous le '
+    quoi: 'L’héliodon, le graphe, et les vingt-quatre heures passées sous le '
         + 'réticule — recalculées à chaque fois, jamais mémorisées.',
     pourquoi: 'Il ne dépend ni du zoom ni de la taille de l’écran, seulement '
         + 'du nombre de points d’histoire et de la fréquence à laquelle on les '
-        + 'refait. Replier le registre ESTIMATEUR le met à zéro : les graphes '
-        + 'ne se dessinent plus.'
+        + 'refait. Replier le registre ALGORITHME le met presque à zéro : le '
+        + 'graphe ne se dessine plus.'
   },
   formule: {
     nom: 'la formule de la présence',
@@ -608,7 +608,7 @@ function saveKnobs() {
                 porte: byId('s-porte').checked,
                 iface: byId('p-interface').checked, poeme: byId('p-poeme').checked,
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
-                rig: view.rig, clock: clockWanted, plis: folded,
+                rig: view.rig, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
                 pix: view.pix, pal: view.pal, coasts: view.coasts, carre: view.carre, pi: piDone, sens: 3 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
@@ -644,8 +644,6 @@ function loadKnobs() {
   byId('p-poeme').checked = !!o.poeme;
   if (o.temps in TEMPS) byId('t-' + o.temps).checked = true;
   byId(o.rig === 'mini' ? 'rig-mini' : 'rig-laptop').checked = true;
-  // L'horloge voulue seulement : « météo » se coche dans weatherArrived.
-  clockWanted = o.clock === 'dev' ? 'dev' : 'meteo';
   if (o.cut) for (const k of Object.keys(view.cut))
     if (typeof o.cut[k] === 'boolean') view.cut[k] = o.cut[k];
   if ([0.8, 0.85, 0.9, 0.95, 1].includes(o.gls)) view.gls = o.gls;
@@ -722,105 +720,38 @@ function nowTag(g, w, y, text) {
 }
 
 // ------------------------------------------------------------- l'héliodon
-// Axe linéaire recadré sur la courbe, la fenêtre 0–42° toujours dans le
-// champ. Hors fenêtre : pointillé léger.
+// Le dessin est dans index.html ; ici, la hauteur du soleil et les mots
+// (TEXTES §1) : des durées, jamais des heures.
 
-function drawHeliodon() {
-  const fitted = fitPlot(byId('p-sun'));
-  if (!fitted || !past.length) return;
-  const { g, w, h } = fitted;
+const enHeures = m => {
+  m = Math.max(1, Math.round(m));
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + HHMM(m % 60) : '');
+};
 
-  const plotW = w - 30, TOP = 4, BOT = h - 11;     // 11 px pour l'axe du temps
+/** [à gauche, à droite], d'après `ciel` (sky.js). */
+export function motsDuCiel({ h, quand, min }) {
+  if (quand === 'couche') return ['SOLEIL COUCHÉ', min == null ? 'ne se lève pas aujourd’hui' : 'se lève dans ' + enHeures(min)];
+  return ['SOLEIL À ' + Math.round(h) + '°',
+          quand === 'haut' ? 'trop haut, encore ' + enHeures(min)
+          : min == null ? 'arc possible, tout le jour' : 'arc possible, encore ' + enHeures(min)];
+}
 
-  // Borné à −18°/60° : suivre la nuit profonde écraserait la fenêtre.
-  // Au-delà, la courbe sort du cadre.
-  let lo = 0, hi = SUN_MAX;
-  for (const s of past) { if (s.h < lo) lo = s.h; if (s.h > hi) hi = s.h; }
-  const pad = Math.max(3, (hi - lo) * 0.07);
-  lo = Math.max(lo - pad, -18);
-  hi = Math.min(hi + pad, 60);
-  const yOf = d => BOT - (d - lo) / (hi - lo) * (BOT - TOP);
-
-  const y0 = yOf(0), y42 = yOf(SUN_MAX);
-
-  g.fillStyle = 'rgba(255,90,78,0.22)';           // la porte, en rouge pâle : le soleil
-  g.fillRect(0, y42, plotW, y0 - y42);
-
-  for (const age of [24, 6, 1]) {
-    const x = plotW * posOf(age);
-    if (x > 8 && x < plotW - 8) dashAcross(g, x, TOP, x, BOT, 'rgba(20,22,26,0.07)');
-  }
-
-  const now = past[past.length - 1].t;
-  const X = s => plotW * posOf(now - s.t);
-  const inBand = s => s.h > 0 && s.h <= SUN_MAX;
-
-  g.save();
-  g.setLineDash([1, 4]);
-  g.strokeStyle = 'rgba(20,22,26,0.24)';
-  g.lineWidth = 1;
-  g.beginPath();
-  past.forEach((s, i) => { const x = X(s), y = yOf(s.h); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-  g.stroke();
-  g.restore();
-
-  // dans la fenêtre : plein, rempli jusqu'à l'horizon
-  g.save();
-  g.beginPath(); g.rect(0, y42, plotW, y0 - y42); g.clip();
-  let open = false;
-  g.beginPath();
-  for (const s of past) {
-    if (inBand(s)) {
-      const x = X(s), y = yOf(s.h);
-      if (!open) { g.moveTo(x, y0); g.lineTo(x, y); open = true; } else g.lineTo(x, y);
-    } else if (open) { g.lineTo(X(s), y0); open = false; }
-  }
-  if (open) g.lineTo(X(past[past.length - 1]), y0);
-  g.fillStyle = 'rgba(20,22,26,0.17)';
-  g.fill();
-  g.restore();
-
-  open = false;
-  g.beginPath();
-  for (const s of past) {
-    if (inBand(s)) {
-      const x = X(s), y = yOf(s.h);
-      open ? g.lineTo(x, y) : (g.moveTo(x, y), open = true);
-    } else open = false;
-  }
-  g.strokeStyle = cssOf('--ink');
-  g.lineWidth = 1.3;
-  g.lineJoin = 'round';
-  g.stroke();
-
-  dashAcross(g, 0, y42, plotW, y42, cssOf('--ink-faint'));
-  dashAcross(g, 0, y0,  plotW, y0,  cssOf('--ink-soft'));
-
-  // --- les ordonnées. Le pas suit la PLACE disponible, pas l'amplitude :
-  // sinon les graduations se chevauchent.
-  g.font = '9px ' + cssOf('--mono');
-  g.textAlign = 'left';
-  g.textBaseline = 'middle';
-  const rows = Math.max(2, Math.floor((BOT - TOP) / 15));
-  const step = [10, 20, 30, 60, 90, 180].find(v => v >= (hi - lo) / rows) || 180;
-  for (let d = Math.ceil(lo / step) * step; d <= hi; d += step) {
-    const y = yOf(d);
-    if (Math.abs(y - y0) < 11 || Math.abs(y - y42) < 11) continue;
-    dashAcross(g, 0, y, plotW, y, 'rgba(20,22,26,0.07)');
-    g.fillStyle = cssOf('--ink-faint');
-    g.fillText(d + '°', plotW + 4, y);
-  }
-  g.fillStyle = cssOf('--ink-soft');
-  g.fillText('42°', plotW + 4, y42);
-  g.fillText('0°',  plotW + 4, y0);
-
-  // --- les abscisses
-  g.textBaseline = 'top';
-  g.fillStyle = cssOf('--ink-faint');
-  g.fillText(AGE_MAX === 24 ? '1 j' : AGE_MAX + ' h', 0, BOT + 2);
-  g.textAlign = 'right';
-  g.fillStyle = cssOf('--ink-soft');
-  g.fillText('maintenant', plotW, BOT + 2);
+let ditSoleil = '';
+function showHeliodon(lon, lat, sun) {
+  const c = ciel(lon, lat, sun), [gauche, droite] = motsDuCiel(c), cle = gauche + droite + c.h.toFixed(1);
+  if (cle === ditSoleil) return;
+  ditSoleil = cle;
+  byId('h-sun').textContent = gauche.toLowerCase();
+  byId('hel').dataset.ciel = c.quand;
+  byId('hel-g').textContent = gauche;
+  byId('hel-d').textContent = droite;
+  // Couché, il se dessine juste sous l'horizon.
+  const a = Math.max(-9, c.h) * Math.PI / 180, x = (120 - 100 * Math.cos(a)).toFixed(1), y = (148 - 100 * Math.sin(a)).toFixed(1);
+  const nuit = c.quand === 'couche';
+  byId('hel-rayon').setAttribute('d', `M${x} ${y}L120 148`);
+  byId('hel-rayon').setAttribute('stroke-dasharray', nuit ? '2 3' : 'none');
+  const s = byId('hel-soleil');
+  s.setAttribute('cx', x); s.setAttribute('cy', y); s.setAttribute('fill', nuit ? '#fff' : '#ffd60a');
 }
 
 // ------------------------------------------------------------- la présence
@@ -1241,7 +1172,6 @@ let hereIdx = 0;
 export function refreshPanel(sun, c, now) {
   const [lon, lat] = c;
   recall(lon, lat);
-  const last = past[past.length - 1];
   // Le chiffre de la carte, lu et non recalculé. Même sans panneau : la LED
   // du tableau le suit (src/pi.js).
   hereIdx = valueAt(lon, lat);
@@ -1255,13 +1185,7 @@ export function refreshPanel(sun, c, now) {
     `${HHMM(now.getUTCHours())}:${HHMM(now.getUTCMinutes())} UTC · ` +
     `${HHMM(now.getUTCDate())}/${HHMM(now.getUTCMonth() + 1)}`;
 
-  const open = last.h > 0 && last.h <= SUN_MAX;
-  const mn = open ? openFor(lon, lat, sun) : null;
-  const reste = mn == null ? ''
-    : ' ' + (mn >= 90 ? (mn / 60).toFixed(1) + ' h' : Math.round(mn) + ' min');
-  byId('h-sun').textContent = last.h.toFixed(1) + '° · ' +
-    (open ? 'ouverte' + reste : last.h <= 0 ? 'nuit' : 'trop haut');
-
+  showHeliodon(lon, lat, sun);
   byId('h-idx').textContent = Math.round(hereIdx * 100) + ' %';
 
   const near = nearestLegend(lon, lat, view.look.portee);
@@ -1270,7 +1194,6 @@ export function refreshPanel(sun, c, now) {
   for (let i = 0; i < kids.length; i++)
     kids[i].setAttribute('aria-pressed', String(LEGEND_POINTS[i] === near));
 
-  drawHeliodon();
   drawPresence();
   showBeat();
 }
@@ -1416,6 +1339,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
   byId('s-porte').addEventListener('change', e => plaque.couloir(e.target.checked));
   byId('p-interface').addEventListener('change', e => plaque.interface(e.target.checked));
   byId('p-formule').addEventListener('change', e => plaque.formule(e.target.checked));
+  byId('hel-aide').addEventListener('click', () => byId('help-open').click());   // la feuille dit ce qu'il montre
   byId('formule-ecran').addEventListener('click', () => plaque.formule(false));
   byId('p-poeme').addEventListener('change', e => plaque.poeme(e.target.checked));
   // LE SON, admin : volume (100 % = gain 2, de 0 à 200 %), écart, muet. Le tableau garde son volume (0,6).

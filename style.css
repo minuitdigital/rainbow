@@ -102,7 +102,6 @@ body.idle .rail { opacity: .62; }
 
 /* Chaque graphe a sa hauteur, écrite ici en clair. */
 #box-est { display: flex; flex-direction: column; }
-#p-sun { height: 130px; flex: none; }
 #p-idx { height: 118px; flex: none; }
 
 /* Replié, un registre n'est plus que son bandeau, sans filet. */
@@ -384,9 +383,15 @@ canvas.plot { display: block; width: 100%; margin-top: 5px; flex: 1; min-height:
 .dial:has(> input[type="checkbox"]) > label { justify-self: start; padding: 0 5px; margin-left: -5px; }
 .dial:has(> input[type="checkbox"]:checked) > label { background: var(--ink); color: var(--paper); }
 
-/* La légende de l'héliodon : S sur son aplat rouge. */
-.leg-s { margin: 0; padding: 2px 10px 0; font-size: 11px; color: var(--ink-soft); }
-.leg-s b { font-weight: normal; padding: 0 4px; background: var(--soleil); color: var(--ink); }
+/* L'héliodon : un seul glyphe à la fois. Fond opaque, celui du trait qui barre. */
+#hel { display: block; width: 100%; background: #eef0f3; letter-spacing: 0; }
+#hel text { fill: #14161a; stroke: none; }
+#hel .doux { fill: #6f767f; }
+#hel:not([data-ciel="possible"]) .si-possible, #hel:not([data-ciel="haut"]) .si-haut,
+#hel:not([data-ciel="couche"]) .si-couche, #hel[data-ciel="possible"] .barre { display: none; }
+#hel:not([data-ciel="possible"]) .porte { opacity: .28; }
+/* La hauteur du soleil n'est dans le bandeau que replié : ouvert, elle est dessous. */
+#box-hel:not(.folded) #h-sun { display: none; }
 
 /* La case à cocher : un carré plein, du même dessin que les poignées. */
 .dial input[type="checkbox"] {
@@ -760,9 +765,10 @@ html.formule canvas { filter: grayscale(1); }
           padding-top: calc(8px + env(safe-area-inset-top, 0px)); gap: 6px; }
   .body { padding: 5px 8px 7px; gap: 5px; }
   .head { padding: 2px 8px; }
-  #p-sun { height: 115px; }
   #p-idx { height: 88px; }
   .head { letter-spacing: .08em; }
+  .sub .head { margin: 0 -8px; }      /* la marge du corps : au-delà, une barre de défilement */
+  .sub:first-child .head { margin-top: -5px; }
   .reading { letter-spacing: 0; gap: 4px; flex-wrap: wrap; }
 }
 

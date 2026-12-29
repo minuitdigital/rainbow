@@ -27,7 +27,7 @@
 <canvas id="ink" class="layer"></canvas>
 
 <!-- =====================================================================
-     LE PANNEAU. Quatre registres à droite, un registre par tâche. Tout ce
+     LE PANNEAU. Des registres à droite, un registre par tâche. Tout ce
      qu'ils affichent décrit LE RÉTICULE (le centre de l'écran). Rempli par
      src/panel.js.
      ===================================================================== -->
@@ -53,7 +53,7 @@
           <!-- La même figure que le réticule, en pose de repos (sur la
                carte elle marche : walkerGait() dans src/ink.js). -->
           <svg class="walker" viewBox="-7.4 -23 14.8 24" aria-hidden="true">
-            <g fill="currentColor" stroke="currentColor"
+            <g id="pieton" fill="currentColor" stroke="currentColor"
                stroke-linecap="round" stroke-linejoin="round">
               <path d="M-1.7 -16.2 L-4.2 -11.2" fill="none" stroke-width="2"/>
               <path d="M1.7 -16.2 L4.6 -11.8"   fill="none" stroke-width="2"/>
@@ -68,14 +68,50 @@
         <span id="f-clock">—</span>
       </div>
 
-      <!-- Le chiffre du titre est la hauteur du soleil. L'échelle se
-           recadre sur la courbe, en gardant toujours 0–42° dans le champ. -->
-      <div class="sub short">
-        <div class="head"><span>héliodon</span><em id="h-sun">—</em></div>
-        <canvas class="plot" id="p-sun"></canvas>
-        <p class="leg-s"><b>S</b> — la porte, de 0° à 42°</p>
-      </div>
+    </div>
+  </section>
 
+  <!-- ===================================================== L'HÉLIODON -->
+  <!-- Le ciel de l'instant, au piéton (planche heliodon-reference). Trois
+       glyphes à droite, un seul visible : arc possible, soleil trop haut,
+       soleil couché. Rempli par src/panel.js, `showHeliodon`. -->
+  <section class="box" id="box-hel">
+    <div class="head">
+      <span>héliodon</span>
+      <span class="head-btns">
+        <em id="h-sun">—</em>
+        <button type="button" id="hel-aide" aria-label="Ce que montre l'héliodon" title="Ce que montre l'héliodon">?</button>
+        <button type="button" id="pli-hel" aria-expanded="true" aria-controls="corps-hel" aria-label="Replier">−</button>
+      </span>
+    </div>
+    <div id="corps-hel">
+      <svg id="hel" data-ciel="couche" viewBox="0 0 300 184" fill="none" stroke="#14161a" stroke-width="1.25" role="img" aria-labelledby="hel-g hel-d">
+        <text id="hel-g" x="10" y="24" font-size="12">—</text>
+        <text id="hel-d" x="290" y="24" font-size="10" text-anchor="end">—</text>
+        <path class="porte" d="M120 148L20 148A100 100 0 0 1 45.7 81.1Z" fill="#ff5a4e" stroke="none"/>
+        <path d="M45.7 81.1A100 100 0 0 1 120 48" stroke="#9aa1aa" stroke-dasharray="1.5 3.5"/>
+        <text x="39.7" y="77.1" font-size="10" text-anchor="end" class="doux">42°</text>
+        <path id="hel-rayon"/>
+        <circle id="hel-soleil" r="8"/>
+        <g class="si-possible">
+          <path d="M186.5 126A53.5 53.5 0 0 1 240 72.5" stroke="#ff4b3e" stroke-width="5.2"/>
+          <path d="M191.5 126A48.5 48.5 0 0 1 240 77.5" stroke="#ff9f1c" stroke-width="5.2"/>
+          <path d="M196.5 126A43.5 43.5 0 0 1 240 82.5" stroke="#ffd60a" stroke-width="5.2"/>
+          <path d="M201.5 126A38.5 38.5 0 0 1 240 87.5" stroke="#2ec27e" stroke-width="5.2"/>
+          <path d="M206.5 126A33.5 33.5 0 0 1 240 92.5" stroke="#2f86ff" stroke-width="5.2"/>
+          <path d="M211.5 126A28.5 28.5 0 0 1 240 97.5" stroke="#8a4fff" stroke-width="5.2"/>
+          <path d="M184 126A56 56 0 0 1 240 70V100A26 26 0 0 0 214 126Z"/>
+        </g>
+        <path class="si-haut" d="M184 126A56 56 0 0 1 240 70V100A26 26 0 0 0 214 126Z" fill="#fff"/>
+        <g class="si-couche">
+          <circle cx="212" cy="98" r="14" fill="#fff"/>
+          <path d="M233.0 98.0L242.0 98.0M226.8 112.8L233.2 119.2M212.0 119.0L212.0 128.0M197.2 112.8L190.8 119.2M191.0 98.0L182.0 98.0M197.2 83.2L190.8 76.8M212.0 77.0L212.0 68.0M226.8 83.2L233.2 76.8"/>
+        </g>
+        <path class="barre" d="M182 68L242 128" stroke="#eef0f3" stroke-width="7"/>
+        <path class="barre" d="M182 68L242 128" stroke-width="2"/>
+        <path d="M10 148H290"/>
+        <use href="#pieton" transform="translate(120,148) scale(1.5)" color="#14161a"/>
+      </svg>
     </div>
   </section>
 
@@ -192,7 +228,7 @@
             <label id="l-maintenant"><input type="radio" name="temps" id="t-maintenant" checked><b>Maintenant</b></label>
             <label id="l-demain"><input type="radio" name="temps" id="t-demain"><b>Demain</b></label>
           </div>
-          <!-- Vitesse du temps inventé (horloge « dev ») ; éteinte avec la météo. -->
+          <!-- Vitesse du temps inventé (horloge « dev ») ; cachée avec la météo. -->
           <div class="dial wide">
             <label for="s-time" id="l-time">Vitesse</label>
             <input id="s-time" type="range" min="0" max="100" value="52"><output id="o-time">&#8212;</output>

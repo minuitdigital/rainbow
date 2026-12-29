@@ -151,6 +151,21 @@ export function legendSquares(portee) {
   return out;
 }
 
+/**
+ * Le ciel d'un point, pour l'héliodon : `h`, la hauteur du soleil ; `quand`,
+ * 'possible' (de 0° à 42°), 'haut' ou 'couche' ; `min`, les minutes avant que
+ * ça change, ou null si rien ne change de 24 heures.
+ */
+export function ciel(lon, lat, sun) {
+  const h = sunElev(lon, lat, sun);
+  if (h > 0 && h <= SUN_MAX) return { h, quand: 'possible', min: openFor(lon, lat, sun) };
+  const haut = h > 0, phi = lat * DEG, dec = sun.decl * DEG;
+  const c = (Math.sin((haut ? SUN_MAX : 0) * DEG) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
+  const H = wrap180(lon - sun.sublon), Hx = Math.acos(c) * RAD;       // NaN : il n'y passe jamais
+  const min = (((haut ? Hx : -Hx) - H + 720) % 360) * 4;              // 15° d'angle horaire par heure
+  return { h, quand: haut ? 'haut' : 'couche', min: Number.isFinite(min) ? min : null };
+}
+
 /** Le lieu de croyance le plus proche, à moins de `portee` degrés ; sinon null. */
 export function nearestLegend(lon, lat, portee) {
   let best = null, bd = portee;
