@@ -12,7 +12,7 @@ import { view, faceNorth, centre, sx, sy, simDate,
 import { ciel, nearestLegend, LEGEND_POINTS, SUN_MAX } from './sky.js';
 import { PHOTOS } from './photos.js';
 import { pixSous } from './formes.js';
-import { flatten, matT, geoVec } from './projection.js';
+import { flatten, matT, geoVec, angDist } from './projection.js';
 import { past, recall, posOf } from './history.js';
 import { plusFort, restart, strongest, valueAt, peint, signal, teinte } from './carres.js';
 import { evenement, reglage } from './son.js';
@@ -616,7 +616,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pal: view.pal, coasts: view.coasts, pi: piDone, sens: 3 };
+                pal: view.pal, coasts: view.coasts, pi: piDone, sens: 4 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -636,6 +636,8 @@ function loadKnobs() {
   if (!(o.sens >= 2)) delete o.belief;
   // Le trait du 90 est passé de 0,301 à 0,50 (« sens » : 3).
   if (!(o.sens >= 3)) delete o['s-trait90'];
+  // CHANCE est passée de 0,0044 à 0,0053 (« sens » : 4).
+  if (!(o.sens >= 4)) delete o['s-hasard'];
   // Sur le tableau, la plaque fait foi : ses commandes arrivent du service
   // (js0, GPIO) dès la connexion. On ne garde que l'admin (DECISIONS §14).
   if (new URLSearchParams(location.search).has('pi'))
@@ -1053,11 +1055,11 @@ export function ledLevel() {
   return top > 0 ? Math.min(1, peint(hereIdx) / top) : 0;
 }
 
-// TÉLÉPORTATION. Un lieu de croyance, au hasard — jamais celui où l'on est déjà.
+// TÉLÉPORTATION. Un lieu de croyance ou une photo, au hasard — jamais là où l'on est déjà.
 function teleportation() {
   const [lon, lat] = centre();
   const here = nearestLegend(lon, lat, view.look.portee);
-  const pool = LEGEND_POINTS.filter(l => l !== here);
+  const pool = [...LEGEND_POINTS, ...PHOTOS].filter(l => l !== here && angDist(l.lon, l.lat, [lon, lat]) > 0.3);
   const l = pool[Math.floor(Math.random() * pool.length)];
   // Pendant un dessin, le trait se coupe et reprend à l'arrivée.
   if (view.drawing) view.traits.push({ d0: traitEnd(), pts: [] });

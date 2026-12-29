@@ -85,7 +85,7 @@ export const view = {
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
           sea: 1, land: 1, seuil: 0, franges: 0, dot: 0,
           sens: 1, milieu: 15, butee: 5, trait90: 0.5,
-          portee: 1.5, hasard: 0.0044, charge: 4.5 },
+          portee: 1.5, hasard: 0.0053, charge: 4.5 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',
