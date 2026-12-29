@@ -440,12 +440,13 @@ export function initSon(levelFn) {
   level = levelFn;
   // Muet jusqu'au premier geste. Le tableau (?pi) démarre tout de suite : son
   // Chromium est lancé sans cette exigence ; sur un PC, le geste reprend la main.
+  // iPhone : le début d'un glissé n'autorise rien, le doigt qui se lève, si. On
+  // écoute donc les deux bouts du geste, sur toute la page, et on réessaie
+  // tant que le son ne tourne pas (un appel téléphonique l'interrompt aussi).
   const go = () => {
-    removeEventListener('pointerdown', go, true);
-    removeEventListener('keydown', go, true);
+    if (ctx?.state === 'running' || navigator.userActivation?.isActive === false) return;
     demarrer();
   };
-  addEventListener('pointerdown', go, true);
-  addEventListener('keydown', go, true);
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, go, true);
   if (new URLSearchParams(location.search).has('pi')) demarrer();
 }
