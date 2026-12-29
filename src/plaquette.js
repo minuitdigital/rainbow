@@ -21,7 +21,7 @@ const CMDS = [
   ['TERRE', 'k', 'contrasteTerre', 's-terres'],
   ['MER', 'k', 'contrasteMer', 's-mer'],
   ['IRISATION', 'k', 'irisation', 's-franges'],
-  ['SENSIBILITÉ', 'k', 'sensibilite', 's-seuil'],
+  ['SENSIBILITÉ', 'k', 'sensibilite', 's-sens'],
   ['ICÔNES', 'k', 'icones', 's-icon'],
   ['ARC-EN-CIEL', 'p', 'arcEnCiel'],
   ['TÉLÉPORTATION', 'p', 'teleportation'],

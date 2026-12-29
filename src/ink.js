@@ -11,6 +11,7 @@ import { DEG, RAD, M, fy, fyp, clamp1, flatten, matT, geoVec, angDist } from './
 import { arcLevel } from './son.js';
 import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
 import { zones } from './zones.js';
+import { valueAt, motDe } from './carres.js';
 import { CITY, tierAt, placeLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
 import { COAST } from '../data/coast.js';
@@ -250,16 +251,13 @@ function drawCallout(x, y, l1, l2, l3, alpha, boxes) {
 
 function drawCallouts(boxes, Rt) {
   const all = [];
-  for (const z of zones)
-    for (const pt of z.pts) {
-      if (pt.on < 0.05 || !pt.est) continue;
-      const f = flatten(Rt, geoVec(pt.lon, pt.lat));
-      if (Math.abs(f[2]) > 179.1) continue;         // derrière la coupure
-      const X = sx(f[0]), Y = sy(f[1]);
-      if (X < -40 || X > view.W + 40 || Y < -40 || Y > view.H + 40) continue;
-      all.push({ X, Y, a: z.a * pt.on, e: pt.est, ph: pt.phrase,
-                 lon: pt.lon, lat: pt.lat });
-    }
+  for (const z of zones) {
+    const f = flatten(Rt, geoVec(z.lon, z.lat));
+    if (Math.abs(f[2]) > 179.1) continue;           // derrière la coupure
+    const X = sx(f[0]), Y = sy(f[1]);
+    if (X < -40 || X > view.W + 40 || Y < -40 || Y > view.H + 40) continue;
+    all.push({ X, Y, a: z.a, e: z.est, ph: z.phrase, lon: z.lon, lat: z.lat });
+  }
   all.sort((a, b) => b.e.v - a.e.v);
 
   let n = 0;
@@ -273,7 +271,7 @@ function drawCallouts(boxes, Rt) {
     }
     if (near) continue;
 
-    const pct = Math.round(c.e.v * 100) + ' %';
+    const pct = Math.round(c.e.v * 100) + ' %  ' + motDe(c.e.v * 100);
     const dur = c.e.min == null ? ''
       : c.e.min >= 90 ? '  ·  ' + Math.round(c.e.min / 60 * 10) / 10 + ' h'
       : '  ·  ' + Math.round(c.e.min) + ' min';
@@ -398,6 +396,9 @@ function wrapText(t, max) {
 // l'ancien soit effacé.
 const tw = { l: null, n: 0 };
 
+/** L'emprise de ce texte à la dernière image, ou null. */
+let nearBox = null;
+
 /** Vrai tant qu'un texte de haut lieu est à l'écran : la boucle doit tourner. */
 export const typeLive = () => tw.l !== null;
 
@@ -439,7 +440,7 @@ function drawNear(near, p, Rt, boxes, dt, now) {
     ys = y + sp * 1.7 + lines.length * sp * 1.3 + 4;
     say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
   }
-  boxes.push([x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
+  boxes.push(nearBox = [x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
 }
 
 function drawLegends(boxes, Rt) {
@@ -1018,6 +1019,28 @@ function drawReticle(cx, cy) {
   drawArrow(cx, cy, S);
 }
 
+/**
+ * Le chiffre du carré sous le piéton et son mot, sous ses pieds ; plus bas si
+ * le texte d'un haut lieu y est déjà. Rend la boîte.
+ */
+function drawHere(cx, cy, [lon, lat]) {
+  const v = Math.round(valueAt(lon, lat) * 100);
+  const text = v + ' %' + (v ? '  ' + motDe(v) : '');
+  ink.font = `12px ${FACE}`;
+  ink.textAlign = 'center';
+  ink.textBaseline = 'top';
+  ink.lineJoin = 'round';
+  ink.strokeStyle = 'rgba(255,255,255,0.95)';
+  ink.lineWidth = 4;
+  const w = ink.measureText(text).width / 2 + 4;
+  let y = cy + 22 * view.look.icon / GLYPH_PX;     // sous le petit arc
+  if (nearBox && overlaps([cx - w, y - 3, cx + w, y + 15], [nearBox])) y = nearBox[3] + 4;
+  ink.strokeText(text, cx, y);
+  ink.fillStyle = '#0d1015';
+  ink.fillText(text, cx, y);
+  return [cx - w, y - 3, cx + w, y + 15];
+}
+
 // --------------------------------------------------------------- la passe
 
 export function trace(centre) {
@@ -1048,6 +1071,8 @@ export function trace(centre) {
     [cx - 24 * rk, cy - 24 * rk, cx + 24 * rk, cy + 24 * rk]
   ];
   if (railBox) boxes.push(railBox);               // le panneau
+  boxes.push(drawHere(cx, cy, centre));
+  nearBox = null;                                 // drawLegends le repose
   if (!cut.callouts) drawCallouts(boxes, Rt);
   drawLegends(boxes, Rt);
   drawReticle(cx, cy);                            // le piéton passe au-dessus des hauts lieux

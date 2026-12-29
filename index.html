@@ -152,24 +152,24 @@
         </div>
       </div>
 
-      <!-- ALGORITHME. Trois poids ramenés à 100 % ; tous à 0 %, rien ne
+      <!-- ALGORITHME. Chacun de 0 à 100, seul ; tous à 0 %, rien ne
            s'affiche. Puis quatre boutons poussoirs (piéton, repère). -->
       <div class="sub">
         <div class="head"><span>ALGORITHME</span></div>
         <div class="dials">
           <div class="dial" data-c="meteo">
             <label for="w-m">Météo</label>
-            <input id="w-m" type="range" min="0" max="100" step="1" value="55" style="--fill: var(--meteo)">
+            <input id="w-m" type="range" min="0" max="100" step="1" value="100" style="--fill: var(--meteo)">
             <output id="o-m">—</output>
           </div>
           <div class="dial" data-c="legende">
             <label for="w-l">Légendes</label>
-            <input id="w-l" type="range" min="0" max="100" step="1" value="20" style="--fill: var(--legende)">
+            <input id="w-l" type="range" min="0" max="100" step="1" value="0" style="--fill: var(--legende)">
             <output id="o-l">—</output>
           </div>
           <div class="dial" data-c="chance">
             <label for="w-c">Chance</label>
-            <input id="w-c" type="range" min="0" max="100" step="1" value="25" style="--fill: var(--chance)">
+            <input id="w-c" type="range" min="0" max="100" step="1" value="0" style="--fill: var(--chance)">
             <output id="o-c">—</output>
           </div>
           <div class="chips presses">
@@ -219,11 +219,11 @@
             <label for="s-franges" id="l-franges">Irisation</label>
             <input id="s-franges" type="range" min="0" max="100" value="0"><output id="o-franges">&#8212;</output>
           </div>
-          <!-- Seuil d'allumage : à 0 % partout, à 100 % les seuls points
-               les plus forts. -->
+          <!-- Le couloir : à 100 % la porte entière, à 0 % resserrée autour
+               d'un soleil à 15°. -->
           <div class="dial">
-            <label for="s-seuil">Sensibilité</label>
-            <input id="s-seuil" type="range" min="0" max="100" value="14"><output id="o-seuil">&#8212;</output>
+            <label for="s-sens">Sensibilité</label>
+            <input id="s-sens" type="range" min="0" max="100" value="100"><output id="o-sens">&#8212;</output>
           </div>
           <!-- Taille des icônes : hauts lieux, repères, piéton et son point. -->
           <div class="dial">
@@ -235,7 +235,7 @@
             <label for="s-zoom">Zoom</label>
             <input id="s-zoom" type="range" min="0" max="100" value="0"><output id="o-zoom">&#8212;</output>
           </div>
-          <!-- LA FENÊTRE DU SOLEIL, en pointillé, à 0° et 42°. -->
+          <!-- LA FENÊTRE DU SOLEIL, en pointillé, telle que SENSIBILITÉ la resserre. -->
           <div class="dial">
             <label for="s-porte">Couloir</label>
             <input id="s-porte" type="checkbox"><output id="o-porte">OFF</output>
@@ -292,10 +292,25 @@
               <label for="s-colour" id="l-colour">saturation</label>
               <input id="s-colour" type="range" min="0" max="100" value="83"><output id="o-colour">&#8212;</output>
             </div>
-            <!-- Ne pilote que ce que le zoom r&#233;v&#232;le. -->
             <div class="dial">
-              <label for="s-fine" id="l-fine">finesse</label>
-              <input id="s-fine" type="range" min="0" max="100" value="50"><output id="o-fine">&#8212;</output>
+              <label for="s-seuil-c">seuil</label>
+              <input id="s-seuil-c" type="range" min="0" max="100" value="0"><output id="o-seuil-c">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-trait90">trait du 90</label>
+              <input id="s-trait90" type="range" min="0" max="100" value="30"><output id="o-trait90">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-milieu">couloir, centre</label>
+              <input id="s-milieu" type="range" min="0" max="100" value="40"><output id="o-milieu">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-butee">couloir, but&#233;e</label>
+              <input id="s-butee" type="range" min="0" max="100" value="40"><output id="o-butee">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-division">division</label>
+              <input id="s-division" type="range" min="0" max="100" value="50"><output id="o-division">&#8212;</output>
             </div>
             <!-- Le pointillé du Couloir : deux curseurs, sinon les points
                  grossiraient en s'écartant. Valeurs au monde entier ;
@@ -541,6 +556,14 @@
               <label><input type="radio" name="pix" id="pix-8"><b>8</b></label>
               <label><input type="radio" name="pix" id="pix-12"><b>12</b></label>
             </div>
+            <!-- CARRÉS : ils se divisent à l'arrêt, ou une taille fixe, pour comparer. -->
+            <div class="choice cut stack">
+              <span>carr&#233;s</span>
+              <label><input type="radio" name="car" id="car-0" checked><b>divis&#233;s</b></label>
+              <label><input type="radio" name="car" id="car-4"><b>4&#176;</b></label>
+              <label><input type="radio" name="car" id="car-2"><b>2&#176;</b></label>
+              <label><input type="radio" name="car" id="car-1"><b>1&#176;</b></label>
+            </div>
             <!-- PALETTE : l'irisation en N teintes franches. -->
             <div class="choice cut stack">
               <span>palette</span>
@@ -575,7 +598,6 @@
               <span>dans le shader</span>
               <label><input type="checkbox" id="cut-relief"><b>relief</b></label>
               <label><input type="checkbox" id="cut-tache"><b>tache</b></label>
-              <label><input type="checkbox" id="cut-grain"><b>grain</b></label>
             </div>
 
             <div class="part">&#233;cran</div>

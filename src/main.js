@@ -5,13 +5,14 @@
 //  il branche, il mesure, il tient la boucle d'images.
 // =========================================================================
 
-import { view, measure, centre, centreVec, coast, anchorTo, simDate, elapsedHours,
-         advanceClock, stride, levelNorth, drift, driftChance, beliefWeights,
-         beatFrame, rig, slotNow, wxOn, noteLoad } from './view.js';
+import { view, measure, centre, coast, anchorTo, simDate,
+         advanceClock, stride, levelNorth,
+         beatFrame, rig, heureNow, wxOn, noteLoad } from './view.js';
 import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
+import { compose, divide, restart, sunOf } from './carres.js';
 import { scan } from './zones.js';
-import { initMap, paint, uploadWeather, profileShader } from './map.js';
+import { initMap, paint, uploadSquares, profileShader } from './map.js';
 import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive, typeLive } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
@@ -66,11 +67,19 @@ function trackMotion(now) {
 
 const PANEL_MOVE_MS = 125;
 let dirty = true, rafId = 0, last = performance.now(), lastScan = -1e9, lastPanel = -1e9, lastInk = -1e9;
+let fading = false;
 const GRAIN_MS = 48;
 
 function invalidate() {
   dirty = true;
   if (!rafId) rafId = requestAnimationFrame(frame);
+}
+
+/** Une image de plus tard, la carte au repos : une division, un fondu d'étiquette. */
+let laterId = 0;
+function later(ms) {
+  clearTimeout(laterId);
+  laterId = setTimeout(invalidate, ms);
 }
 
 /** Approche exponentielle : rend true tant qu'il reste du chemin. */
@@ -141,19 +150,25 @@ function frame(now) {
     const when = simDate();
     const sun = solar(when);
 
+    // À l'arrêt, les carrés se divisent autour du piéton.
+    let wait = 0;
+    if (moving) restart(); else wait = divide(now);
+    if (compose()) uploadSquares();
+
     // Les zones sont ré-examinées quelques fois par seconde (`rig().scanMs`) ;
     // le tracé suit chaque image, les points étant rangés en géographique.
-    // `centreVec` : la chance suit le piéton.
     if (now - lastScan > rig().scanMs) {
       lastScan = now;
-      scan(sun, drift(), driftChance(), elapsedHours(), beliefWeights(), centreVec());
+      fading = scan(sun);
     }
+    if (fading) wait = Math.min(wait || Infinity, rig().scanMs);
+    if (wait) later(wait);
 
     // Chronomètres JavaScript seulement : le shader travaille encore quand
     // `paint` rend la main (le temps GPU est relevé dans map.js).
     const c = centre();
     const t0 = performance.now();
-    paint(glCv, sun, slotNow());
+    paint(glCv, sunOf(heureNow()));
     const t1 = performance.now();
     trace(c);
     const t2 = performance.now();
@@ -203,7 +218,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   initInk(inkCv);
   // Le panneau avant la main : les réglages mémorisés doivent être posés
   // avant la première image. `resize` sert au changement de machine (dpr).
-  initPanel(invalidate, resize, () => profileShader(glCv, solar(simDate()), slotNow()));
+  initPanel(invalidate, resize, () => profileShader(glCv, sunOf(heureNow())));
   bind(inkCv, invalidate);
   initPlaquette();   // la fausse plaque, sans « ?pi » seulement
   // « ?interface » : les réglages de la plaque s'ouvrent d'emblée.
@@ -217,13 +232,11 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   window.addEventListener('resize', resize);
   resize();
 
-  // Rien n'attend la météo (piège n°2) : quand elle arrive, on la verse,
-  // le panneau passe en météo, on redessine.
+  // Rien n'attend la météo (piège n°2) : quand elle arrive, le panneau passe
+  // en météo, on redessine.
   initWeather(() => {
-    if (uploadWeather()) {
-      weatherArrived();
-      invalidate();
-      requestAnimationFrame(() => requestAnimationFrame(lever));   // après l'image peinte
-    }
+    weatherArrived();
+    invalidate();
+    requestAnimationFrame(() => requestAnimationFrame(lever));   // après l'image peinte
   }, noteLoad);
 }

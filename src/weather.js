@@ -1,24 +1,21 @@
 // =========================================================================
 //  LA VRAIE MÉTÉO
 //
-//  La grille Open-Meteo : chargement, fraîcheur, lecture. Aucune dépendance.
-//  Miroir du shader : les deux lisent les mêmes octets et doivent dire la
-//  même chose. Sans réseau ni fichier, RIEN NE CASSE : retour au bruit.
+//  La note de chaque carré de 1°, heure par heure : chargement, lecture.
+//  Aucune dépendance. Sans réseau ni fichier, RIEN NE CASSE : retour au bruit.
+//
+//  ESSAI (POUR-ORCA §26 A) : trois jours fixes, du 27 au 29 décembre 2026.
+//  Le jour du milieu est joué comme aujourd'hui, à l'heure qu'il est.
 // =========================================================================
 
-// data/weather.png : atlas VERTICAL de 32 pas de 3 h (360 × 5 760), chaque
-// tranche contiguë. LIGNE 0 = LATITUDE -89,5 : l'image paraît à l'envers,
-// c'est voulu (envoyée sans retournement, le shader lit v = (lat+90)/180).
-//
-//      R   la pluie DU VOISINAGE, dilatée d'une case (l'arc se voit à côté
-//          de l'averse, pas dessous)
-//      G   la clarté directe : des rayons non interceptés arrivent-ils ici
-//      B   la pluie locale, pour les étiquettes
+// data/carres.png, écrit par build/make_carres.py : 72 tranches d'une heure,
+// de 360 × 180. LIGNE 0 = LATITUDE -89,5. La note sur 16 bits : R fort, G faible.
+// Chaque tranche couvre l'heure qui PRÉCÈDE la sienne.
 
-const PNG = 'data/weather.png';
-const META = 'data/weather.json';
+const PNG = 'data/carres.png';
+const META = 'data/carres.json';
 
-/** Le fichier couvre 96 h ; on le redemande toutes les 6 h. */
+/** On redemande le fichier toutes les 6 h. */
 const REFRESH_MS = 6 * 3600 * 1000;
 
 /**
@@ -27,6 +24,7 @@ const REFRESH_MS = 6 * 3600 * 1000;
  *    px      Uint8Array RGBA, nt tranches de ny lignes de nx pixels
  *    t0      millisecondes UTC du premier pas de temps
  *    stepMs  la durée d'un pas
+ *    ref     0 h UTC du jour joué comme aujourd'hui
  */
 let grid = null;
 
@@ -53,23 +51,14 @@ function utcOf(s) {
 /** La grille est-elle utilisable ? */
 export const hasWeather = () => grid !== null;
 
-/** Octets et dimensions, pour la texture en couches de map.js. */
-export const weatherPixels = () => grid;
+const DAY = 86400000;
 
-/**
- * Position dans la prévision, en pas fractionnaires, bornée : passé la fin
- * on répète le dernier pas en attendant le relevé suivant.
- */
-export function weatherSlot(ms) {
-  if (!grid) return 0;
-  const k = (ms - grid.t0) / grid.stepMs;
-  return k < 0 ? 0 : k > grid.nt - 1 ? grid.nt - 1 : k;
-}
+/** De l'horloge réelle au jour joué, en ms : des jours entiers. */
+export const dayShift = () =>
+  grid ? grid.ref - Math.floor(Date.now() / DAY) * DAY : 0;
 
-/** Le dernier pas de temps couvert, en heures depuis maintenant. */
-export function weatherReach(ms) {
-  return grid ? (grid.t0 + (grid.nt - 1) * grid.stepMs - ms) / 3600000 : null;
-}
+/** La dernière heure couverte, en heures depuis 1970. */
+export const lastHour = () => grid.t0 / 3600000 + grid.nt - 1;
 
 /** La raison du dernier échec, ou null quand tout va bien. */
 let trouble = null;
@@ -85,44 +74,14 @@ export function weatherInfo() {
   };
 }
 
-// ---------------------------------------------------------- la lecture
-// BILINÉAIRE EN ESPACE, LINÉAIRE EN TEMPS, comme le GPU : sinon le chiffre
-// du réticule ne décrit plus la couleur affichée.
-
-/** Un canal, en un point et à un pas de temps entier. Bilinéaire. */
-function tap(ch, lon, lat, k) {
-  const { nx, ny, px } = grid;
-
-  // Les centres de case sont à -179,5 ... 179,5 : d'où le demi-pixel.
-  let u = (lon + 180) / 360 * nx - 0.5;
-  const v = Math.min(ny - 1.001, Math.max(0, (lat + 90) / 180 * ny - 0.5));
-
-  u = ((u % nx) + nx) % nx;                    // la longitude s'enroule
-  const x0 = Math.floor(u), y0 = Math.floor(v);
-  const fx = u - x0, fy = v - y0;
-  const x1 = (x0 + 1) % nx, y1 = y0 + 1;
-
-  const base = k * ny * nx;
-  const at = (x, y) => px[(base + y * nx + x) * 4 + ch];
-
-  const a = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
-  const b = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
-  return (a + (b - a) * fy) / 255;
+/** La note du carré de 1° n° i pour l'heure k (heures depuis 1970), de 0 à 1. */
+export function wxNote(k, i) {
+  const n = grid ? k - grid.t0 / 3600000 : -1;
+  if (n < 0 || n >= grid.nt) return 0;
+  const o = (n * grid.nx * grid.ny + i) * 4;
+  return (grid.px[o] * 256 + grid.px[o + 1]) / 65535;
 }
 
-/** Un canal à un instant quelconque ; `slot` vient de `weatherSlot`. */
-function sample(ch, lon, lat, slot) {
-  const k0 = Math.floor(slot), f = slot - k0;
-  const k1 = Math.min(grid.nt - 1, k0 + 1);
-  const a = tap(ch, lon, lat, k0);
-  return f <= 0 ? a : a + (tap(ch, lon, lat, k1) - a) * f;
-}
-
-/** La pluie du voisinage : de l'eau en suspension quelque part par ici. */
-export const wxRain = (lon, lat, slot) => grid ? sample(0, lon, lat, slot) : 0;
-
-/** La clarté : des rayons directs arrivent-ils jusqu'ici. */
-export const wxClear = (lon, lat, slot) => grid ? sample(1, lon, lat, slot) : 0;
 // ------------------------------------------------------------ l'arrivée
 
 /**
@@ -131,7 +90,7 @@ export const wxClear = (lon, lat, slot) => grid ? sample(1, lon, lat, slot) : 0;
  */
 async function decode(url) {
   const res = await fetch(url, { cache: 'no-cache' });
-  if (!res.ok) throw new Error('weather.png : ' + res.status);
+  if (!res.ok) throw new Error('carres.png : ' + res.status);
 
   // Octets comptés au passage, pour afficher la progression.
   const total = +res.headers.get('content-length') || 0;
@@ -173,14 +132,15 @@ async function pull() {
 
     const { data, w, h } = await decode(PNG);
     if (w !== meta.nx || h !== meta.ny * meta.nt)
-      throw new Error(`weather.png fait ${w}x${h}, le relevé annonce ` +
+      throw new Error(`carres.png fait ${w}x${h}, le relevé annonce ` +
                       `${meta.nx}x${meta.ny * meta.nt}`);
 
     grid = {
       px: data, nx: meta.nx, ny: meta.ny, nt: meta.nt,
       made: meta.made,
       t0: utcOf(meta.t0),
-      stepMs: meta.step_h * 3600000
+      stepMs: meta.step_h * 3600000,
+      ref: utcOf(meta.reference + 'T00:00:00Z')
     };
     trouble = null;
     note('météo', null);

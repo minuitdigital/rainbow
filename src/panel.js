@@ -6,16 +6,14 @@
 //  `history.past` et le pose à l'écran.
 // =========================================================================
 
-import { view, beliefWeights, faceNorth, centre, centreVec, sx, sy,
-         simDate, drift, driftChance,
+import { view, faceNorth, centre, sx, sy, simDate,
          beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
-import { GAIN, SUN_MAX, SPILL_DEG, openFor, nearestLegend,
-         LEGEND_POINTS, solar } from './sky.js';
+import { SUN_MAX, openFor, nearestLegend, LEGEND_POINTS } from './sky.js';
 import { flatten, matT, geoVec } from './projection.js';
 import { past, recall, posOf, AGE_MAX } from './history.js';
-import { brightest } from './zones.js';
+import { plusFort, restart, strongest, valueAt } from './carres.js';
 import { evenement, reglage } from './son.js';
-import { weatherReach, weatherInfo } from './weather.js';
+import { dayShift, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
 import { measureRail, ICONS, iconPx, eraseIcon } from './ink.js';
 
@@ -35,8 +33,8 @@ let remeasure = () => {};
 let profile = () => null;
 
 // ================================================================ LA CROYANCE
-// Trois boutons INDÉPENDANTS : aucun ne pousse les autres, comme les
-// boutons rotatifs de la plaque. `beliefWeights` normalise.
+// Trois boutons INDÉPENDANTS, chacun de 0 à 100, seul : la plus forte des
+// trois propositions gagne (carres.js).
 
 const SHARES = [['w-m', 'm', 'o-m'], ['w-l', 'l', 'o-l'], ['w-c', 'c', 'o-c']];
 
@@ -130,16 +128,29 @@ const KNOBS = {
   's-franges':  { fmt: t => Math.round(t * 360) + '°',
                   apply: t => { view.look.franges = t; repaint(); } },
 
-  // LA SENSIBILITÉ — le seuil, à l'envers : sur –, seul le plus fort se colore
-  // (DECISIONS §13). Sous le seuil, du papier. La course
-  // s'arrête à SEUIL_MAX et non à 1, où plus rien ne s'allumait.
-  's-seuil':    { fmt: t => Math.round(t * 100) + ' %',
-                  apply: t => { view.look.seuil = (1 - t) * SEUIL_MAX; repaint(); } },
+  // LA SENSIBILITÉ resserre la porte (DECISIONS §29) : à +, de 0° à 42° ; à –,
+  // autour de 15°. Les deux bords glissent en ligne droite (`couloir`, view.js).
+  's-sens':     { fmt: t => Math.round(t * 100) + ' %',
+                  apply: t => { view.look.sens = t; repaint(); } },
 
-  // LA FINESSE : un gain sur ce que le zoom révèle ; sans effet au monde
-  // entier. Milieu du rail = usine.
-  's-fine':     { fmt: t => (t <= 0.005 ? 'aplat' : Math.round(t * 200) + ' %'),
-                  apply: t => { view.look.fine = t * 2; repaint(); } },
+  // Le couloir le plus serré, admin : son centre, et de combien il s'en écarte.
+  's-milieu':   { fmt: t => tween(5, 30, t).toFixed(0) + '°',
+                  apply: t => { view.look.milieu = tween(5, 30, t); repaint(); } },
+
+  's-butee':    { fmt: t => '± ' + tween(1, 11, t).toFixed(1) + '°',
+                  apply: t => { view.look.butee = tween(1, 11, t); repaint(); } },
+
+  // Le seuil de couleur, admin : sous ce chiffre, du papier. 0 = tout se voit.
+  's-seuil-c':  { fmt: t => Math.round(t * 100) + ' %',
+                  apply: t => { view.look.seuil = t; repaint(); } },
+
+  // Le trait du 90, provisoire : la note météo qui vaut 90 (ALGORITHME §13).
+  's-trait90':  { fmt: t => tween(0.001, 1.001, t).toFixed(3),
+                  apply: t => { view.look.trait90 = tween(0.001, 1.001, t); repaint(); } },
+
+  // La division des carrés à l'arrêt, du premier au dernier.
+  's-division': { fmt: t => (t * 20).toFixed(1) + ' s',
+                  apply: t => { view.look.division = t * 20; restart(); repaint(); } },
 
   // LE COULOIR : écart des points et épaisseur du trait, indépendants.
   // Chiffres valables au monde entier ; de près l'écart s'allonge (uPorte).
@@ -180,13 +191,6 @@ const KNOBS = {
                   apply: t => { view.speed = t <= 0 ? 0 : Math.pow(10, t * 5); repaint(); } }
 };
 
-/**
- * Haut de la course de Sensibilité : ~99e centile de la présence du globe
- * (mesuré en dev). À 100 %, il reste le centième le plus fort. À revoir
- * devant la vraie météo.
- */
-const SEUIL_MAX = 0.7;
-
 // COULEUR. ON, la tache irisée ; OFF, plus de tache (la carte dessous) et le son se tait.
 function showCouleur() {
   const on = byId('s-couleur').checked;
@@ -202,7 +206,7 @@ function showCouleur() {
   saveKnobs();
 }
 
-// LE COULOIR. Deux pointillés, soleil à 0° et à 42° : la fenêtre rendue
+// LE COULOIR. Deux pointillés aux bords du couloir (SENSIBILITÉ) : la fenêtre rendue
 // visible. Une région éteinte entre eux manque de pluie ; dehors, d'heure.
 // Éteint par défaut.
 function showPorte() {
@@ -230,7 +234,7 @@ function showRig() {
 // ================================================================ L'HORLOGE
 // L'heure et la pluie vont ensemble : dev (temps inventé, pluie simulée)
 // ou météo (temps réel, vraie prévision). `clockWanted` est le choix
-// mémorisé ; la page reste en dev tant que data/weather.png n'est pas là.
+// mémorisé ; la page reste en dev tant que data/carres.png n'est pas là.
 
 let clockWanted = 'meteo';
 
@@ -307,8 +311,7 @@ const DATA_FILES = [
   ['data/coast.js',    'côtes'],
   ['data/cities.js',   'villes'],
   ['data/terrain.js',  'terrain'],
-  ['data/mask.png',    'masque'],
-  ['data/weather.png', 'météo']
+  ['data/carres.png',  'météo']
 ];
 
 const ko = o => o >= 1048576 ? (o / 1048576).toFixed(1) + ' Mo'
@@ -384,8 +387,9 @@ function showData() {
 
   if (w.grid) {
     const fin = w.grid.t0 + (w.grid.nt - 1) * w.grid.stepMs;
-    const reste = (fin - now) / 3600000;
+    const reste = (fin - now - dayShift()) / 3600000;
     rows.push(dataRow('relevé', HH(w.grid.t0) + ' UTC', 'deep'));
+    rows.push(dataRow('heure jouée', HH(now + dayShift()) + ' UTC', 'deep'));
     rows.push(dataRow('couvre', `${w.grid.nt} pas · ` +
       (reste >= 0 ? `+${Math.round(reste)} h devant` : 'DÉPASSÉ'),
       reste >= 0 ? 'deep' : 'bad'));
@@ -435,11 +439,10 @@ const NOTES = {
     nom: 'shader',
     quoi: 'Le temps que la carte graphique passe à peindre la carte, mesuré '
         + 'par le pilote lui-même et non à la montre. C’est du MATÉRIEL pur : '
-        + 'la projection inversée, le bruit, les aplats, l’irisation — tout ce '
+        + 'la projection inversée, les aplats, l’irisation — tout ce '
         + 'qui est calculé pixel par pixel.',
     pourquoi: 'Il monte avec le nombre de pixels (voir « pixels » plus bas), '
-        + 'avec « trous » et « finesse » au zoom profond, et avec le nombre de '
-        + 'hauts lieux. Pour le faire baisser d’un coup : passer la machine sur '
+        + 'pas avec la météo : les carrés arrivent tout calculés. Pour le faire baisser d’un coup : passer la machine sur '
         + '« mini ». Un tiret veut dire que le navigateur refuse l’extension de '
         + 'mesure — pas que c’est gratuit.'
   },
@@ -517,10 +520,9 @@ const NOTES = {
     nom: 'la machine',
     quoi: 'De quel calculateur la page dispose. « laptop » pour l’écran '
         + 'd’atelier, « mini » pour le Raspberry Pi du tableau.',
-    pourquoi: 'Trois choses changent, et ce sont les trois qui comptent : les '
+    pourquoi: 'Deux choses changent, et ce sont les deux qui comptent : les '
         + 'pixels réels passent de deux à un par pixel de page (quatre fois '
-        + 'moins de travail pour le shader), le balayage des zones s’élargit de '
-        + '30 à 44 pixels (moitié moins d’appels), et l’intervalle entre deux '
+        + 'moins de travail pour le shader), et l’intervalle entre deux '
         + 'balayages passe de 200 à 320 millisecondes. Le choix est mémorisé.'
   },
   clock: {
@@ -532,7 +534,7 @@ const NOTES = {
     pourquoi: 'Les deux vont ensemble : un temps inventé ne peut pas aller '
         + 'chercher une prévision, et une vraie prévision ne se laisse pas '
         + 'accélérer dix mille fois. « météo » restera éteint tant que le '
-        + 'fichier data/weather.png ne sera pas à côté de la page — une case '
+        + 'fichier data/carres.png ne sera pas à côté de la page — une case '
         + 'qui prétendrait brancher des données absentes mentirait.'
   }
 };
@@ -596,6 +598,7 @@ const PIX = [1, 3, 4, 6, 8, 12];
 const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, pix: 3, coasts: 'aucune' };
 let piDone = false;
 const PAL = [0, 6, 8, 12];
+const CARRES = [0, 4, 2, 1];
 const COASTS = ['aucune', 'encre', 'shader'];
 
 function saveKnobs() {
@@ -607,7 +610,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, clock: clockWanted, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pix: view.pix, pal: view.pal, coasts: view.coasts, pi: piDone, sens: 1 };
+                pix: view.pix, pal: view.pal, coasts: view.coasts, carre: view.carre, pi: piDone, sens: 2 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -623,13 +626,13 @@ function loadKnobs() {
     piDone = true;
   }
   if (!o) return;
-  // Sensibilité inversée le 1/12 : la valeur gardée d'avant (sans « sens ») disait l'inverse.
-  if (!o.sens) delete o['s-seuil'];
+  // Avant les carrés (« sens » : 1), les trois croyances étaient des parts d'une somme.
+  if (o.sens !== 2) delete o.belief;
   // Sur le tableau, la plaque fait foi : ses commandes arrivent du service
   // (js0, GPIO) dès la connexion. On ne garde que l'admin (DECISIONS §14).
   if (new URLSearchParams(location.search).has('pi'))
     for (const k of ['belief', 'couleur', 'porte', 'iface', 'poeme', 'temps',
-                     's-terres', 's-mer', 's-franges', 's-seuil', 's-icon', 's-zoom']) delete o[k];
+                     's-terres', 's-mer', 's-franges', 's-sens', 's-icon', 's-zoom']) delete o[k];
   for (const id of Object.keys(KNOBS))
     if (typeof o[id] === 'number') byId(id).value = bound(o[id], 0, 100);
   if (o.belief && typeof o.belief.m === 'number') Object.assign(view.belief, o.belief);
@@ -647,6 +650,7 @@ function loadKnobs() {
   if ([0.3, 0.45, 0.6, 1].includes(o.glsMove)) view.glsMove = o.glsMove;
   if (PIX.includes(o.pix)) view.pix = o.pix;
   if (PAL.includes(o.pal)) view.pal = o.pal;
+  if (CARRES.includes(o.carre)) view.carre = o.carre;
   if (COASTS.includes(o.coasts)) view.coasts = o.coasts;
   if (o.plis) for (const [, bodyId] of FOLDS)
     if (typeof o.plis[bodyId] === 'boolean') folded[bodyId] = o.plis[bodyId];
@@ -737,17 +741,6 @@ function drawHeliodon() {
 
   const y0 = yOf(0), y42 = yOf(SUN_MAX);
 
-  // CE QUE LA PORTE LAISSE FUIR : deux bandes autour de la fenêtre, selon
-  // la chance. Sans elles, une présence hors fenêtre passerait pour un bug.
-  const wc = beliefWeights().c;
-  if (wc > 0.02) {
-    // Bornées au cadre, sinon elles débordent sous l'axe (tropiques).
-    const yb = v => bound(yOf(v), TOP, BOT);
-    g.fillStyle = `rgba(20,22,26,${(0.055 * wc).toFixed(3)})`;
-    g.fillRect(0, yb(SUN_MAX + SPILL_DEG), plotW, y42 - yb(SUN_MAX + SPILL_DEG));
-    g.fillRect(0, y0, plotW, yb(0.4 - SPILL_DEG) - y0);
-  }
-
   g.fillStyle = 'rgba(255,90,78,0.22)';           // la porte, en rouge pâle : le soleil
   g.fillRect(0, y42, plotW, y0 - y42);
 
@@ -758,7 +751,7 @@ function drawHeliodon() {
 
   const now = past[past.length - 1].t;
   const X = s => plotW * posOf(now - s.t);
-  const inBand = s => s.h > 0.4 && s.h < SUN_MAX;
+  const inBand = s => s.h > 0 && s.h <= SUN_MAX;
 
   g.save();
   g.setLineDash([1, 4]);
@@ -829,8 +822,8 @@ function drawHeliodon() {
 }
 
 // ------------------------------------------------------------- la présence
-// Les trois croyances empilées, chacune multipliée par sa porte. La somme
-// est la courbe noire, chiffrée par le chevron.
+// Les vingt-quatre dernières heures du carré sous le piéton. La plus forte des
+// trois gagne : la courbe a sa couleur.
 
 function drawPresence() {
   const fitted = fitPlot(byId('p-idx'));
@@ -849,27 +842,13 @@ function drawPresence() {
   const now = past[past.length - 1].t;
   const X = s => plotW * posOf(now - s.t);
 
-  // Poids appliqués ici, pas à l'échantillonnage : un curseur repondère
-  // toute l'histoire sans rien recalculer.
-  const wt = beliefWeights();
-  let base = past.map(() => 0);
-  for (const [key, wk, colour] of [['m', wt.m, cssOf('--meteo')],
-                                   ['l', wt.l, cssOf('--legende')],
-                                   ['c', wt.c, cssOf('--chance')]]) {
-    // La chance a sa propre porte : le soleil, ou la fuite — comme la carte.
-    const gateOf = key === 'c'
-      ? s => Math.max(s.gate, s.spill * wt.c)
-      : s => s.gate;
-    g.beginPath();
-    past.forEach((s, i) => {
-      const x = X(s), y = yOf(Math.min(1, base[i] + s[key] * wk * gateOf(s) * GAIN));
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
-    });
-    for (let i = past.length - 1; i >= 0; i--) g.lineTo(X(past[i]), yOf(Math.min(1, base[i])));
-    g.closePath();
-    g.fillStyle = colour;
-    g.fill();
-    base = past.map((s, i) => base[i] + s[key] * wk * gateOf(s) * GAIN);
+  // Boutons appliqués ici, pas à l'échantillonnage.
+  const wins = past.map(plusFort), base = wins.map(p => p.v);
+  const ink3 = { m: cssOf('--meteo'), l: cssOf('--legende'), c: cssOf('--chance') };
+  for (let i = 1; i < past.length; i++) {
+    const x = X(past[i - 1]);
+    g.fillStyle = ink3[wins[i].qui];
+    g.fillRect(x, yOf(base[i]), X(past[i]) - x + 0.5, BOT - yOf(base[i]));
   }
 
   g.beginPath();
@@ -1077,22 +1056,15 @@ function arcEnCiel() {
 
 // LA LED du tableau (src/pi.js) : ce que la carte montre sous le piéton,
 // rapporté au point le plus fort de la Terre. Papier = éteinte ;
-// sur le point le plus fort = pleine. Même passage que le shader : force, puis seuil.
-let bestV = 0, bestAt = -Infinity;
-const seen = x => {
-  const fv = Math.min(1, Math.pow(Math.max(0, x), 1.15) * 0.98 * view.look.tache);
+// sur le point le plus fort = pleine. MIROIR de src/shader.js : seuil, puis force.
+const peint = v => {
   const s = view.look.seuil;
-  if (s <= 0.001) return fv;
-  return fv < s ? 0 : 0.30 + 0.70 * Math.min(1, (fv - s) / Math.max(1 - s, 1e-3));
+  if (v <= 0 || v < s) return 0;
+  return Math.min(1, (0.30 + 0.70 * Math.min(1, (v - s) / Math.max(1 - s, 1e-3))) * view.look.tache);
 };
 export function ledLevel() {
-  // shortcut: le plus fort de la Terre relu toutes les 60 s (~40 ms le calcul), pas à chaque réglage.
-  if (performance.now() - bestAt > 60000) {
-    bestV = brightest(solar(simDate()), drift(), driftChance(), beliefWeights(), centreVec()).v;
-    bestAt = performance.now();
-  }
-  const top = seen(bestV);
-  return top > 0 ? Math.min(1, seen(hereIdx) / top) : 0;
+  const top = peint(strongest());
+  return top > 0 ? Math.min(1, peint(hereIdx) / top) : 0;
 }
 
 // TÉLÉPORTATION. Un haut lieu, au hasard — jamais celui où l'on est déjà.
@@ -1249,7 +1221,7 @@ export const plaque = {
   contrasteTerre: p => turnKnob('s-terres', p),
   contrasteMer:   p => turnKnob('s-mer', p),
   irisation:      p => turnKnob('s-franges', p),
-  sensibilite:    p => turnKnob('s-seuil', p),
+  sensibilite:    p => turnKnob('s-sens', p),
   icones:         p => turnKnob('s-icon', p),
   zoom:           p => turnKnob('s-zoom', p),
   couloir:        on => { byId('s-porte').checked = !!on; showPorte(); },
@@ -1268,12 +1240,9 @@ export function refreshPanel(sun, c, now) {
   const [lon, lat] = c;
   recall(lon, lat);
   const last = past[past.length - 1];
-  const wt = beliefWeights();
-  // Même formule que le shader, au réticule (flaque = 1). Calculé même sans
-  // panneau : la LED du tableau la suit (src/pi.js).
-  const gC = Math.max(last.gate, last.spill * wt.c);
-  hereIdx = Math.min(1, ((last.m * wt.m + last.l * wt.l) * last.gate
-                      + last.c * wt.c * gC) * GAIN);
+  // Le chiffre de la carte, lu et non recalculé. Même sans panneau : la LED
+  // du tableau le suit (src/pi.js).
+  hereIdx = valueAt(lon, lat);
   if (bare) return;
 
   byId('f-pos').textContent =
@@ -1284,15 +1253,12 @@ export function refreshPanel(sun, c, now) {
     `${HHMM(now.getUTCHours())}:${HHMM(now.getUTCMinutes())} UTC · ` +
     `${HHMM(now.getUTCDate())}/${HHMM(now.getUTCMonth() + 1)}`;
 
-  const mn = last.gate > 0 ? openFor(lon, lat, sun) : null;
+  const open = last.h > 0 && last.h <= SUN_MAX;
+  const mn = open ? openFor(lon, lat, sun) : null;
   const reste = mn == null ? ''
     : ' ' + (mn >= 90 ? (mn / 60).toFixed(1) + ' h' : Math.round(mn) + ' min');
-  // Porte fermée, la chance peut passer : le dire, sinon on croit à une panne.
-  const leak = last.gate <= 0 && last.spill * wt.c > 0.02;
   byId('h-sun').textContent = last.h.toFixed(1) + '° · ' +
-    (last.gate > 0 ? 'ouverte' + reste
-                   : (last.h <= 0.4 ? 'nuit' : 'trop haut') +
-                     (leak ? ' · la chance passe' : ''));
+    (open ? 'ouverte' + reste : last.h <= 0 ? 'nuit' : 'trop haut');
 
   byId('h-idx').textContent = hereIdx.toFixed(2);
 
@@ -1383,6 +1349,13 @@ export function initPanel(invalidate, resize, shaderProfile) {
     input.addEventListener('change', () => { view.pal = n; repaint(); saveKnobs(); });
   }
 
+  // LES CARRÉS : ils se divisent (0), ou une taille fixe — voir `view.carre`.
+  for (const n of CARRES) {
+    const input = byId('car-' + n);
+    input.checked = view.carre === n;
+    input.addEventListener('change', () => { view.carre = n; repaint(); saveKnobs(); });
+  }
+
   // LE SHADER EN DÉTAIL. Le texte d'attente d'abord, la mesure à l'image
   // suivante : sinon la page se fige sans rien dire.
   byId('gpu-prof').addEventListener('click', () => {
@@ -1393,8 +1366,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
       if (!r) return;
       const ms = v => v.toFixed(v < 10 ? 2 : 1) + ' ms';
       const rows = [['une image', r.tout], ['socle', r.socle], ['relief', r.relief],
-                    ['tache', r.tache], ['· grain', r.grain], ['· chance', r.chance],
-                    ['· météo', r['météo']], ['· légendes', r['légendes']]];
+                    ['tache', r.tache]];
       list.innerHTML = rows.map(([n, v]) =>
         `<div class="gauge deep"><span>${n}</span><em>${ms(v)}</em></div>`).join('');
       repaint();

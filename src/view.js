@@ -11,7 +11,8 @@ import {
   inverseEE, flatten, geoVec, matMul, matVec, matT, identity,
   orthonormalize, between, rodrigues
 } from './projection.js';
-import { hasWeather, weatherSlot } from './weather.js';
+import { hasWeather, dayShift, lastHour } from './weather.js';
+import { SUN_MAX } from './sky.js';
 
 // Plafond de la DONNÉE, pas du moteur : au-delà de ×32 les sommets des
 // côtes (Natural Earth 1:50 m) deviennent des polygones visibles.
@@ -38,10 +39,12 @@ export const view = {
   speed: 398,
 
   /**
-   * LA CROYANCE. Trois poids bruts de 0 à 100, indépendants. Seul compte
-   * leur rapport (`beliefWeights`). Tous à zéro : la carte ne montre rien.
+   * LA CROYANCE. MÉTÉO, LÉGENDES, CHANCE : chacun de 0 à 100, seul. Il
+   * multiplie sa proposition ; la plus forte gagne (carres.js). MÉTÉO seule à
+   * l'arrivée : ce que valent une légende et la chance n'est pas défini
+   * (POUR-ORCA §26 E).
    */
-  belief: { m: 55, l: 20, c: 25 },
+  belief: { m: 100, l: 0, c: 0 },
 
   /**
    * LES REPÈRES : { lon, lat, at }, `at` en ms d'horloge réelle. Aucun poids
@@ -68,14 +71,18 @@ export const view = {
    *    icon   taille commune des icônes, en pixels
    *    sea    profondeur d'encre des aplats de mer
    *    land   idem pour les terres
-   *    fine   gain sur les octaves profondes du grain, au zoom
-   *    seuil  sous cette presence, pas de couleur du tout
+   *    seuil  sous ce chiffre (0 à 1), pas de couleur du tout
+   *    sens   SENSIBILITÉ : 1 = la porte entière, 0 = le couloir le plus serré
+   *    milieu butee   ce couloir serré : milieu ± butee, en degrés de soleil
+   *    trait90   la note météo qui vaut 90 (provisoire, ALGORITHME §13)
+   *    division  secondes d'arrêt pour diviser les carrés jusqu'à 1°
    *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
    *           cercle des teintes
    */
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
-          sea: 1, land: 1, fine: 1, seuil: 0.6, franges: 0, dot: 0 },
+          sea: 1, land: 1, seuil: 0, franges: 0, dot: 0,
+          sens: 1, milieu: 15, butee: 5, trait90: 0.301, division: 10 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',
@@ -105,9 +112,12 @@ export const view = {
    */
   ox: 0,
 
+  /** La taille des carrés, en degrés : 4, 2, 1, ou 0 = ils se divisent. Admin, mémorisé. */
+  carre: 0,
+
   /** LES COUPURES de l'admin (performance). Mémorisées. */
   cut: { shader: false, ink: false, places: false,
-         callouts: false, relief: false, tache: false, grain: false },
+         callouts: false, relief: false, tache: false },
 
   /**
    * LES CÔTES : 'aucune', 'encre' (tracé vectoriel, lacs compris, cher sur
@@ -128,14 +138,13 @@ export const view = {
 // ============================================================== LA MACHINE
 //      dpr      pixels réels par pixel de page ; de 2 à 1, le travail du
 //               processeur graphique est divisé par quatre
-//      probe    pas du balayage des zones, en pixels (coût en carré)
 //      scanMs   intervalle entre deux balayages
 //
 //  Choix MANUEL et mémorisé : une détection automatique changerait le rendu
 //  sans le dire.
 const RIGS = {
-  laptop: { dpr: 2, probe: 30, scanMs: 200 },
-  mini:   { dpr: 1, probe: 44, scanMs: 320 }
+  laptop: { dpr: 2, scanMs: 200 },
+  mini:   { dpr: 1, scanMs: 320 }
 };
 
 export const rig = () => RIGS[view.rig] || RIGS.laptop;
@@ -222,12 +231,10 @@ export function noteLoad(nom, what) {
 /** Les pixels réellement calculés par le shader, par image. */
 export const pixelCount = () => view.W * view.dpr * view.H * view.dpr * view.gls * view.gls;
 
-/** Les trois poids ramenés à une somme de 1. Tous à zéro : tous nuls, voulu. */
-export function beliefWeights() {
-  const b = view.belief;
-  const s = b.m + b.l + b.c;
-  if (s <= 0) return { m: 0, l: 0, c: 0 };
-  return { m: b.m / s, l: b.l / s, c: b.c / s };
+/** LE COULOIR : les deux hauteurs du soleil entre lesquelles la carte s'allume. */
+export function couloir() {
+  const { sens, milieu, butee } = view.look, k = 1 - sens;
+  return [Math.max(0, k * (milieu - butee)), SUN_MAX - k * (SUN_MAX - milieu - butee)];
 }
 
 // --------------------------------------------------------------- l'échelle
@@ -390,8 +397,11 @@ export function advanceClock(dt) {
 export const elapsedHours = () =>
   view.clock === 'meteo' ? (Date.now() - T0_MS) / 3600000 + view.when : simH;
 
-/** La date simulée à une heure quelconque — le passé se visite. */
-export const dateAt = h => new Date(T0_MS + h * 3600000);
+/**
+ * La date simulée à une heure quelconque — le passé se visite. En météo, le
+ * jour joué remplace le jour réel (weather.js) ; l'heure reste la vraie.
+ */
+export const dateAt = h => new Date(T0_MS + h * 3600000 + (wxOn() ? dayShift() : 0));
 
 /**
  * UNE SEULE SOURCE D'HEURE : `elapsedHours`. Jamais `dateAt(simH)` — en
@@ -403,28 +413,25 @@ export const simDate = () => dateAt(elapsedHours());
  * Le décalage du bruit DOIT rester petit : en float32, un grand décalage
  * ne laisse que deux décimales et le champ se casse en blocs.
  */
-export const driftAt = h => (h * 0.03) % 512;
+export const driftAt = k => (k * 0.03) % 512;
 
 /** La chance dérive plus lentement que la météo : sinon on croirait à une cause. */
-export const driftChanceAt = h => (h * 0.011) % 512;
-
-export const drift = () => driftAt(elapsedHours());
-export const driftChance = () => driftChanceAt(elapsedHours());
+export const driftChanceAt = k => (k * 0.011) % 512;
 
 // ---------------------------------------------------- OÙ L'ON EN EST
-//  `slotAt` rend NULL en dev, ou tant que la grille n'est pas arrivée :
-//  c'est ce qui fait retomber sky.js sur son bruit (sky.js ne peut pas
-//  importer view.js, il est au-dessus dans l'ordre de dépendance).
 
 /** La vraie météo est-elle branchée ? */
 export const wxOn = () => view.clock === 'meteo' && hasWeather();
 
-/** Le pas de temps de la grille pour une heure simulée donnée, ou null. */
-export const slotAt = h =>
-  wxOn() ? weatherSlot(T0_MS + h * 3600000) : null;
-
-/** Le pas de temps de l'instant affiché. */
-export const slotNow = () => slotAt(elapsedHours());
+/**
+ * L'heure de la carte, en heures entières depuis 1970 : k couvre l'heure qui
+ * précède, comme la donnée. Passé la fin, on répète la dernière.
+ */
+export const heureAt = h => {
+  const k = Math.ceil(dateAt(h) / 3600000);
+  return wxOn() ? Math.min(k, lastHour()) : k;
+};
+export const heureNow = () => heureAt(elapsedHours());
 
 // ------------------------------------------------------------- LA MARCHE
 //  La cadence du piéton suit la DISTANCE glissée, pas le temps : le même
@@ -513,13 +520,5 @@ export function stride(dt) {
 export const coastWidth = () =>
   Math.max(0.55, Math.min(1.5, 0.55 + Math.log2(view.zoom) * 0.24));
 
-/** Combien de grain : nul au monde entier, plein à partir de ×10. */
+/** L'allongement du pointillé du couloir : nul au monde entier, plein à ×10. */
 export const detail = () => Math.max(0, Math.min(1, (view.zoom - 2.5) / 7.5));
-
-/** Rampe du zoom profond : nulle jusqu'à ×6 (sous le pixel), pleine à ×26. */
-const zoomDeep = () => Math.max(0, Math.min(1, (view.zoom - 6) / 20));
-
-export const fine = () => zoomDeep() * view.look.fine;
-
-/** Le seuil ne dépend pas du zoom : une carte uniformément teintée existe à toute échelle. */
-export const seuil = () => view.look.seuil;
