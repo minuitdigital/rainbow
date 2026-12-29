@@ -10,7 +10,7 @@
 import { DEG, RAD, M, fy, fyp, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
 import { view, scale, sx, sy, gait, coastWidth, r12, centreVec, ZMAX } from './view.js';
 import { zones } from './zones.js';
-import { valueAt, motDe, fondDe, signal } from './carres.js';
+import { valueAt, motDe, fondDe, signal, dansCouloir } from './carres.js';
 import { bordDuMonde, pixSous } from './formes.js';
 import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
@@ -304,7 +304,7 @@ function etiquette(z, boxes) {
   bas.forEach((L, i) => ligne(L, bord(L), y0 + PASTILLE.h + 14 + 16 * i));
 }
 
-/** Le chiffre du piéton, sous ses pieds, et son mot. Suit chaque image. */
+/** Le chiffre du piéton, sous ses pieds, et son mot ; dans le couloir seulement. Suit chaque image. */
 const piedsY = () => Math.round(view.H / 2 + 8 * view.look.icon / GLYPH_PX);
 function drawHere(cx, num) {
   const x = Math.round(cx - PIETON.w / 2), y = piedsY();
@@ -321,7 +321,7 @@ const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Le piéton, pendant que le détail arrive : une couleur sur deux avec l'encre ; null : l'encre. */
 function couleurPieton(now) {
-  if (signal.phase !== 'antenne' && signal.phase !== 'barre') return null;
+  if (signal.muet || signal.phase !== 'antenne' && signal.phase !== 'barre') return null;
   const n = calme ? 0 : Math.floor((now - signal.debut) / 280);
   return n % 2 ? null : `rgb(${VIVES[n / 2 % 6]})`;
 }
@@ -968,13 +968,13 @@ export function trace(centre, ouvert) {
     ...fixes                                      // le panneau, les commandes
   ];
   // Pendant le chargement, l'étiquette de la tache où il se tient attend avec lui.
-  const attend = signal.phase !== null;
+  const attend = signal.phase !== null && !signal.muet;
   const ecrites = cut.callouts ? [] : drawCallouts(boxes, Rt, attend ? zones.find(z => z.ouv && z.pres < 1) : null);
   // Une étiquette dit déjà ce pixel, ou le même chiffre tout près : le piéton se tait.
   const ici = String(pixSous(...centre)), dite = ecrites.some(z => z.a > 0.5
     && (String(pixSous(z.tlon, z.tlat)) === ici || (z.num === num && Math.hypot(z.X - cx, z.Y - cy) < 40)));
   drawReticle(cx, cy);
-  if (attend) drawSignal(cx, performance.now()); else if (!dite) drawHere(cx, num);
+  if (attend) drawSignal(cx, performance.now()); else if (!dite && dansCouloir()) drawHere(cx, num);
   boxes.push(...signs);
   if (!cut.places) drawPlaces(boxes, Rt);
 }

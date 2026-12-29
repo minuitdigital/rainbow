@@ -159,10 +159,12 @@ export function fondDe(v) {
 // shortcut: la durée est simulée, à remplacer par les vrais octets avec la source en direct (POUR-ORCA §23 D)
 
 const ATTEND = 300, ECOUTE = 1100, COUPEE = 2200, PLEINE = 250;   // ms
+const SOUS = 45;                             // px : « sous le piéton »
 
 /** Ce qui se dessine à la place du chiffre (ink.js) : `phase` null, 'antenne', 'barre'
- *  ou 'coupee', depuis quand ; `debut` du signal ; `p`, la barre, de 0 à 1. */
-export const signal = { phase: null, depuis: 0, debut: 0, p: 0 };
+ *  ou 'coupee', depuis quand ; `debut` du signal ; `p`, la barre, de 0 à 1 ; `muet` :
+ *  le détail est déjà là sous le piéton, le reste arrive sans rien dire. */
+export const signal = { phase: null, depuis: 0, debut: 0, p: 0, muet: false };
 let queue = null, since = 0;
 
 /** La carte bouge, ou la durée change : on attendra de nouveau. */
@@ -174,13 +176,18 @@ function phase(f, now) {
   signal.phase = f; signal.depuis = now;
 }
 
+/** Le piéton est dans le couloir. Dehors, rien ne peut s'allumer sous lui : ni chiffre, ni chargement. */
+export function dansCouloir() {
+  const h = sunElev(...centre(), sunOf(heureNow())), [lo, hi] = couloir();
+  return h > lo && h <= hi;
+}
+
 /** À l'arrêt. Rend le délai avant la prochaine image, en ms, ou 0. */
 export function divide(now) {
+  if (!dansCouloir()) { restart(); return 0; }   // HORAIRE et SENSIBILITÉ peuvent l'en sortir en plein chargement
   if (!queue) {
-    // Hors du couloir, rien ne peut s'allumer sous le piéton : rien à demander.
-    const h = sunElev(...centre(), sunOf(heureNow())), [lo, hi] = couloir();
-    if (h <= lo || h > hi) return 0;
     queue = aRecevoir(); since = now; signal.p = 0;
+    signal.muet = !queue.some(q => q.d < SOUS);
   }
   const t = now - since, fini = () => { queue = []; signal.phase = null; return 0; };
   if (!queue.length && !signal.phase) return 0;

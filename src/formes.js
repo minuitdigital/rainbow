@@ -160,14 +160,14 @@ export function peindre(teinte) {
 
 const RAYON = 280;                           // px autour du piéton
 
-/** Les pixels à diviser, le prochain à la fin. `at` : quand, de 0 à 1 ; du plus près au plus loin. */
+/** Les pixels à diviser, le prochain à la fin. `at` : quand, de 0 à 1 ; du plus près au plus loin. `d` : à combien de px du piéton. */
 export function aRecevoir() {
   const cx = view.W / 2 + view.ox, cy = view.H / 2, out = [];
   const voir = (s, r, i, debut) => {
     const p = DEB[s][r] + i, { x0, y0, x1, y1 } = cadre(s, r, i);
     const d = Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(y0 - cy, 0, cy - y1)) / RAYON;
     if (d >= 1) return;
-    if (!recu[s][p]) out.push({ at: debut + 0.48 * d, s, p });
+    if (!recu[s][p]) out.push({ at: debut + 0.48 * d, d: d * RAYON, s, p });
     if (s === 4) for (let k = 0; k < 4; k++) voir(2, 2 * r + (k >> 1), 2 * i + (k & 1), 0.5);
   };
   for (let r = 0; r < RANGS; r++) for (let i = 0; i < NB[r]; i++) voir(4, r, i, 0);
