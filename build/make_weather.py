@@ -59,7 +59,11 @@ RATE_PER_MIN = 600
 PAUSE_S = CHUNK * WEIGHT_PER_POINT / RATE_PER_MIN * 60 * 1.15
 
 API = "https://api.open-meteo.com/v1/forecast"
-HOURLY = "precipitation,direct_radiation"
+# L'eau liquide seule : `precipitation` compte aussi la neige, qui ne fait pas
+# d'arc (POUR-ORCA §15). Les trois en mm sur l'heure passée. Elle reste
+# le plafond : au Royaume-Uni, le modèle compte déjà les averses dans `rain`.
+# Quatre variables : le même prix que deux (le quota ne monte qu'après dix).
+HOURLY = "rain,showers,precipitation,direct_radiation"
 
 
 def fetch(lats, lons, tries=4):
@@ -173,7 +177,8 @@ def gather():
                 t0 = h["time"][0]
             n = min(NHOURS, len(h["time"]))
             # `None` sur une variable manquante : zéro, le neutre honnête.
-            rain[a + i, :n] = [v or 0.0 for v in h["precipitation"][:n]]
+            rain[a + i, :n] = [min((p or 0.0) + (q or 0.0), t or 0.0) for p, q, t in
+                               zip(h["rain"][:n], h["showers"][:n], h["precipitation"][:n])]
             direct[a + i, :n] = [v or 0.0 for v in h["direct_radiation"][:n]]
 
         if c < nchunks - 1:
