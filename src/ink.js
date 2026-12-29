@@ -3,7 +3,7 @@
 //
 //  Le calque 2D sur la carte peinte : côtes, réticule, étiquettes, lieux.
 //  Tous partagent LA LISTE D'ENCOMBREMENT, remplie par ordre de priorité :
-//  réticule et panneau, étiquettes d'arc, hauts lieux, villes. Une ville
+//  réticule et panneau, étiquettes d'arc, signes, villes. Une ville
 //  qui gênerait un arc disparaît, jamais l'inverse.
 // =========================================================================
 
@@ -13,6 +13,7 @@ import { zones } from './zones.js';
 import { valueAt, motDe, fondDe } from './carres.js';
 import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
+import { PHOTOS } from './photos.js';
 import { COAST } from '../data/coast.js';
 
 const FACE = '"Fragment Mono", ui-monospace, monospace';
@@ -323,72 +324,64 @@ function drawHere(cx, num) {
   mot(num, x + PIETON.w + MOT, y + PIETON.dy, 'left');
 }
 
-// ----------------------------------------------------- les hauts lieux
-// Muets de loin, ils disent leur nom en s'approchant, puis la croyance.
-
-const LEG_NAME_ZOOM = 2.5;
-const LEG_SAY_ZOOM  = 5;
+// --------------------------------------------------------- les signes
+// Où il y a quelque chose à lire (POUR-ORCA §19). Le texte est dans la boîte
+// (src/boite.js) ; ici, seulement le point qui la signale, sous tout le reste.
 
 // Taille de référence du glyphe ; tout, traits compris, est mis à
 // l'échelle par `view.look.icon`.
 const GLYPH_PX = 15;
+const ICON0 = 20;              // view.look.icon à ICÔNES d'usine (58 %) : l'échelle 1 des signes
 
 // Les six couleurs de l'arc, fondues de l'une à l'autre.
 const ARC6 = [[232, 66, 59], [243, 154, 43], [242, 212, 58], [73, 179, 91], [47, 127, 208], [122, 75, 176]];
 
 /** t de 0 (rouge) à 1 (violet), fondu entre les six. */
 export function arcColour(t) {
-  const x = Math.min(1, Math.max(0, t)) * 5, i = Math.min(4, Math.floor(x)), f = x - i;
-  const a = ARC6[i], b = ARC6[i + 1];
-  return `rgb(${a[0] + (b[0] - a[0]) * f | 0},${a[1] + (b[1] - a[1]) * f | 0},${a[2] + (b[2] - a[2]) * f | 0})`;
+  const x = Math.min(1, Math.max(0, t)) * 5, i = Math.min(4, Math.floor(x));
+  return fondu(ARC6[i], ARC6[i + 1], x - i);
 }
+const fondu = (a, b, f) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f))})`;
 
-// LES GRAINS (POUR-ORCA §9). Chaque haut lieu visible en émet au hasard :
-// carrés alignés sur les pixels, partis dans tous les sens, freinés, qui
-// apparaissent et s'éteignent en douceur. Décalages en px d'écran.
-const ICON0 = 20;              // view.look.icon à ICÔNES d'usine (58 %) : r12.taille y vaut
-const grains = new Map();      // haut lieu -> [{x, y, vx, vy, b, life, c}]
-let grainAt = 0, grainDt = 0;  // horloge des grains, en s
+// Celles de la planche signes-reference, plus vives : elles se lisent en tout petit.
+const VIVES = [[255, 75, 62], [255, 159, 28], [255, 214, 10], [46, 194, 126], [47, 134, 255], [138, 79, 255]];
+export const ease = x => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
+/** Un tirage fixe de 0 à 1 : chaque lieu a son décalage, chaque carré son tour. */
+export const hsh = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 
-/** Vrai tant qu'il y a des grains à faire vivre : la boucle doit tourner. */
-export const grainsLive = () => grains.size > 0;
-
-function drawGrains(l, X, Y, now) {
-  const S = r12.taille * view.look.icon / ICON0;
-  let a = grains.get(l);
-  if (!a) grains.set(l, a = []);
-  if (Math.random() < r12.cadence * grainDt) {
-    const t = Math.random() * 6.2832, sp = r12.vitesse * (0.4 + Math.random() * 0.6), r = Math.random() * S * 1.5;
-    a.push({ x: Math.cos(t) * r, y: Math.sin(t) * r, vx: Math.cos(t) * sp, vy: Math.sin(t) * sp,
-             b: now, life: r12.vie * (0.6 + Math.random() * 0.8), c: arcColour(Math.random()) });
-  }
-  let n = 0;
-  for (const p of a) {
-    const f = (now - p.b) / p.life;
-    if (f >= 1) continue;
-    a[n++] = p;
-    p.x += p.vx * grainDt; p.y += p.vy * grainDt; p.vx *= 1 - 0.6 * grainDt;
-    const sz = S * (1 - 0.45 * f);
-    ink.globalAlpha = Math.pow(Math.sin(Math.PI * f), 0.7);
-    ink.fillStyle = p.c;
-    ink.fillRect(Math.round(X + p.x - sz / 2), Math.round(Y + p.y - sz / 2), Math.ceil(sz), Math.ceil(sz));
-  }
-  a.length = n;
+/** Une légende : un rond cerné de noir et son halo ; il respire, et passe d'une couleur à l'autre. */
+function veille(x, y, s, t, i) {
+  const u = t / r12.couleur + hsh(i, 5) * 6, k = Math.floor(u) % 6;
+  const z = 0.5 + 0.5 * Math.sin(6.2832 * (t / r12.souffle + hsh(i, 6)));
+  ink.fillStyle = fondu(VIVES[k], VIVES[(k + 1) % 6], ease((u % 1 - 0.6) / 0.4));
+  ink.globalAlpha = 0.22 + 0.1 * z;
+  ink.beginPath(); ink.arc(x, y, (8 + 4 * z) * s, 0, 7); ink.fill();
   ink.globalAlpha = 1;
+  ink.lineWidth = 1.25 * s; ink.strokeStyle = '#14161a';
+  ink.beginPath(); ink.arc(x, y, (4.2 + 0.6 * z) * s, 0, 7); ink.fill(); ink.stroke();
 }
 
-// PRÈS D'UN HAUT LIEU (POUR-ORCA §9). Le plus proche du piéton, à moins de
-// `r12.portee` fois la portée d'une légende, dit son nom, sa phrase et sa source (la frappe) ;
-// il émet des anneaux à six bandes.
+/** Une photo : un anneau blanc cerné de noir, immobile. */
+function anneau(x, y, s) {
+  ink.fillStyle = '#fff';
+  ink.beginPath(); ink.arc(x, y, 6.6 * s, 0, 7); ink.fill();
+  ink.strokeStyle = '#14161a'; ink.lineWidth = 2 * s;
+  ink.beginPath(); ink.arc(x, y, 5.4 * s, 0, 7); ink.stroke();
+}
+
+// PRÈS D'UN LIEU DE CROYANCE : le plus proche du piéton, à moins de `r12.portee`
+// fois la portée d'une légende, émet des anneaux à six bandes.
 const halos = [];              // { l, b } : le lieu, la naissance en s
-let haloWait = 0;
+let haloWait = 0, signeAt = 0, signes = false;
 
 /** Vrai tant qu'un anneau grandit : la boucle doit tourner. */
 export const halosLive = () => halos.length > 0;
+/** Vrai s'il y a un signe qui respire à l'écran : dix images par seconde suffisent. */
+export const signesLive = () => signes;
 
 /** Le lieu de croyance le plus proche du piéton et sa proximité, de 1 au centre à 0.
  *  Des cordes et non des angles : l'écart est sous le pixel. */
-function nearest() {
+export function nearest() {
   const g = centreVec();
   const far = r12.portee * view.look.portee * DEG;
   let best = null, bp = 0;
@@ -420,126 +413,30 @@ function drawHalos(Rt, now) {
   ink.globalAlpha = 1;
 }
 
-function wrapText(t, max) {
-  const out = [];
-  let line = '';
-  for (const w of t.split(' ')) {
-    const tt = line ? line + ' ' + w : w;
-    if (ink.measureText(tt).width > max && line) { out.push(line); line = w; } else line = tt;
-  }
-  out.push(line);
-  return out;
-}
-
-// La frappe (DECISIONS §13) : le nom puis la phrase s'écrivent lettre à lettre,
-// et s'effacent quatre fois plus vite en partant ; un autre lieu attend que
-// l'ancien soit effacé.
-const tw = { l: null, n: 0 };
-
-/** Vrai tant qu'un texte de haut lieu est à l'écran : la boucle doit tourner. */
-export const typeLive = () => tw.l !== null;
-
-function drawNear(near, p, Rt, boxes, dt, now) {
-  const v = r12.frappe;
-  if (p > 0 && near === tw.l) tw.n += dt * v;
-  else if (p > 0 && !tw.l) { tw.l = near; tw.n = 0; }
-  else if (tw.l) { tw.n -= dt * v * 4; if (tw.n <= 0) { tw.l = p > 0 ? near : null; tw.n = 0; } }
-  const l = tw.l;
-  if (!l) return;
-  const full = l.nom.length + 1 + l.dit.length;
-  tw.n = Math.min(full + 12, tw.n);
-  const q = flatten(Rt, l.v);
-  if (Math.abs(q[2]) > 179.1) return;
-  const n = Math.floor(tw.n), done = n >= full;
-  const sz = r12.nom, sp = 13;
-  const x = Math.min(view.W - 340, sx(q[0]) + 18), y = Math.max(sz + 4, sy(q[1]) - 48);
-  const say = (t, X, Y) => { ink.strokeText(t, X, Y); ink.fillText(t, X, Y); };
-  ink.textAlign = 'left'; ink.textBaseline = 'alphabetic';
-  ink.lineWidth = 4; ink.lineJoin = 'round';
-  ink.strokeStyle = 'rgba(244,243,239,0.92)';   // liseré papier : lisible sur les terres
-  ink.fillStyle = K;
-  ink.font = `400 ${sz}px ${FACE}`;
-  const name = l.nom.slice(0, n);
-  say(name, x, y);
-  let cx = x + ink.measureText(name).width, cy = y, ch = sz;
-  ink.font = `400 ${sp}px ${FACE}`;
-  const phr = l.dit.slice(0, Math.max(0, n - l.nom.length - 1));
-  const lines = phr ? wrapText(phr, 300) : [];
-  lines.forEach((t, i) => {
-    cy = y + sp * 1.7 + i * sp * 1.3; say(t, x, cy);
-    cx = x + ink.measureText(t).width; ch = sp;
-  });
-  if (!done || Math.floor(now * 2) % 2) ink.fillRect(cx + 2, cy - ch * 0.75, 1.5, ch * 0.85);   // le curseur
-  let ys = cy;
-  if (done) {
-    ink.font = `400 11px ${FACE}`;
-    ink.fillStyle = '#8a8984';
-    ys = y + sp * 1.7 + lines.length * sp * 1.3 + 4;
-    say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
-  }
-  boxes.push([x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
-}
-
-function drawLegends(boxes, Rt) {
-  const say = view.zoom >= LEG_SAY_ZOOM;
-  const named = view.zoom >= LEG_NAME_ZOOM;
-  const now = performance.now() / 1000;
-  grainDt = Math.min(0.05, now - grainAt);
-  grainAt = now;
-  const before = new Set(grains.keys());
-  const gk = view.look.icon / GLYPH_PX;       // l'encombrement suit le glyphe
+/** Les signes à l'écran ; rend leurs emprises, dont les villes s'écartent. */
+function drawSignes(Rt, ouvert) {
+  const now = performance.now() / 1000, dt = Math.min(0.05, now - signeAt);
+  signeAt = now;
   const [near, p] = nearest();
   if (p > 0) {
-    haloWait += grainDt;
+    haloWait += dt;
     if (haloWait >= 1 / (0.3 + p * r12.anneaux)) { haloWait = 0; halos.push({ l: near, b: now }); }
   } else haloWait = 0;
   drawHalos(Rt, now);
 
-  ink.textAlign = 'left';
-  ink.textBaseline = 'alphabetic';
-
-  for (const l of LEGEND_POINTS) {
-    const f = flatten(Rt, l.v);
-    if (Math.abs(f[2]) > 179.1) continue;
-    const X = sx(f[0]), Y = sy(f[1]);
-    if (X < 14 * gk || X > view.W - 14 * gk || Y < 16 * gk || Y > view.H - 10 * gk) continue;
-
-    ink.font = `10px ${FACE}`;
-    const wn = named ? ink.measureText(l.nom).width : 0;
-    ink.font = `italic 10px ${FACE}`;
-    const wd = say ? ink.measureText(l.dit).width : 0;
-
-    // Le piéton passe SUR le haut lieu, comme sur un calque : ni décalage ni
-    // recul. La boîte du réticule (boxes[0]) est donc ignorée ici.
-    const tw = Math.max(wn, wd);
-    const box = [X - 13 * gk, Y - 12 * gk,
-                 X + 13 * gk + (tw ? tw + 6 : 0),
-                 Y + 12 * gk + (say ? 10 : 0)];
-    if (overlaps(box, boxes.slice(1))) continue;
-    boxes.push(box);
-
-    drawGrains(l, X, Y, grainAt);
-    before.delete(l);
-
-    if (!named || (p > 0 && l === near)) continue;   // celui-là parle plus gros, plus bas
-    const tx = X + 17 * gk;
-    ink.strokeStyle = 'rgba(255,255,255,0.95)';
-
-    ink.font = `10px ${FACE}`;
-    ink.lineWidth = 4;
-    ink.strokeText(l.nom, tx, Y + 3);
-    ink.fillStyle = '#4b525b';
-    ink.fillText(l.nom, tx, Y + 3);
-
-    if (!say) continue;
-    ink.font = `italic 10px ${FACE}`;
-    ink.lineWidth = 4;
-    ink.strokeText(l.dit, tx, Y + 15);
-    ink.fillStyle = '#565d66';
-    ink.fillText(l.dit, tx, Y + 15);
-  }
-  for (const l of before) grains.delete(l);       // hors de vue : plus de grains
-  drawNear(near, p, Rt, boxes, grainDt, now);
+  const out = [];
+  signes = false;
+  const pose = (q, i) => {
+    const f = flatten(Rt, q.v);
+    if (Math.abs(f[2]) > 179.1) return;
+    const X = sx(f[0]), Y = sy(f[1]), s = view.look.icon / ICON0 * (q === ouvert ? 1.25 : 1), m = 12 * s;
+    if (X < -m || X > view.W + m || Y < -m || Y > view.H + m) return;
+    if (i < 0) anneau(X, Y, s); else { veille(X, Y, s, now, i); signes = true; }
+    out.push([X - m, Y - m, X + m, Y + m]);
+  };
+  LEGEND_POINTS.forEach(pose);
+  for (const q of PHOTOS) pose(q, -1);
+  return out;
 }
 
 // ---------------------------------------------------------- les villes
@@ -1016,13 +913,14 @@ function drawReticle(cx, cy) {
 
 // --------------------------------------------------------------- la passe
 
-export function trace(centre) {
+/** `ouvert` : le lieu ou la photo dont la boîte est ouverte ; son signe grossit. */
+export function trace(centre, ouvert) {
   const { W, H } = view;
   ink.clearRect(0, 0, W, H);
 
   // Les coupures de l'admin, une par poste — pour savoir lequel coûte.
   const cut = view.cut;
-  if (cut.ink) { grains.clear(); return; }
+  if (cut.ink) return;
 
   const Rt = matT(view.R);
   if (view.coasts === 'encre') {
@@ -1035,6 +933,7 @@ export function trace(centre) {
   // Les traits, puis le repère SOUS le piéton : le piéton se tient dessus.
   drawTraits(Rt);
   drawReperes(Rt);
+  const signs = drawSignes(Rt, ouvert);
 
   const cx = W / 2 + view.ox, cy = H / 2;
 
@@ -1046,8 +945,8 @@ export function trace(centre) {
     ...fixes                                      // le panneau, les commandes
   ];
   if (!cut.callouts) drawCallouts(boxes, Rt);
-  drawLegends(boxes, Rt);
-  drawReticle(cx, cy);                            // le piéton passe au-dessus des hauts lieux
+  drawReticle(cx, cy);
   drawHere(cx, num);
+  boxes.push(...signs);
   if (!cut.places) drawPlaces(boxes, Rt);
 }

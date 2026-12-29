@@ -13,7 +13,7 @@ import { solar } from './sky.js';
 import { compose, divide, restart, sunOf } from './carres.js';
 import { scan } from './zones.js';
 import { initMap, paint, uploadSquares, profileShader } from './map.js';
-import { initInk, rescale, trace, grainsLive, recordTrait, iconsLive, iconsPopping, halosLive, typeLive, etiqLive, measureRail } from './ink.js';
+import { initInk, rescale, trace, recordTrait, iconsLive, iconsPopping, halosLive, signesLive, etiqLive, measureRail } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
 import { initSon } from './son.js';
@@ -67,8 +67,8 @@ function trackMotion(now) {
 
 const PANEL_MOVE_MS = 125;
 let dirty = true, rafId = 0, last = performance.now(), lastScan = -1e9, lastPanel = -1e9, lastInk = -1e9;
-let fading = false;
-const GRAIN_MS = 48;
+let fading = false, signeId = 0;
+const ICON_MS = 48, SIGNE_MS = 100;
 
 function invalidate() {
   dirty = true;
@@ -133,16 +133,16 @@ function frame(now) {
 
   // Le piéton seul (il finit son pas après un glissé) ne redessine que
   // l'encre : refaire le shader pour ses jambes saccadait sur le Pi.
-  // Une étiquette qui glisse, les grains des hauts lieux et les icônes de REPÈRE
-  // ne redessinent, eux aussi, que l'encre.
-  const sounding = etiqLive() || iconsPopping(), grainy = grainsLive() || iconsLive() || halosLive() || typeLive();
-  const legsOnly = (walking || sounding || grainy) && !dirty && !animating;
-  if (walking || sounding || grainy) animating = true;
+  // Une étiquette qui glisse, les signes et les icônes de REPÈRE ne
+  // redessinent, eux aussi, que l'encre.
+  const vif = walking || etiqLive() || iconsPopping(), pose = iconsLive() || halosLive();
+  const legsOnly = !dirty && !animating;
+  if (vif || pose) animating = true;
 
-  // Grains et icônes seuls : vingt images par seconde. Ils vont à 4 px/s, un pixel
-  // tous les quarts de seconde ; à 60, l'encre entière coûtait 2,5 cœurs du Pi.
+  // Icônes et anneaux seuls : vingt images par seconde ; les signes qui respirent :
+  // dix. À 60, l'encre entière coûtait 2,5 cœurs du Pi.
   if (legsOnly) {
-    if (walking || sounding || now - lastInk >= GRAIN_MS) { trace(centre()); lastInk = now; }
+    if (vif || now - lastInk >= (pose ? ICON_MS : SIGNE_MS - 20)) { trace(centre()); lastInk = now; }
   }
   else if (dirty || animating) {
     dirty = false;
@@ -186,6 +186,11 @@ function frame(now) {
   }
 
   if (animating) rafId = requestAnimationFrame(frame);
+  // Les signes seuls : la boucle dort entre deux images, au lieu de tourner à vide.
+  else if (signesLive()) {
+    clearTimeout(signeId);
+    signeId = setTimeout(() => { if (!rafId) rafId = requestAnimationFrame(frame); }, SIGNE_MS);
+  }
 }
 
 /** Le battement lent du mode météo. Entre deux, la boucle est à l'arrêt. */

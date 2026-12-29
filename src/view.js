@@ -156,13 +156,11 @@ export const rig = () => RIGS[view.rig] || RIGS.laptop;
 export const r12 = {
   trait: 9,        // ARC-EN-CIEL : épaisseur du trait, px d'écran
   tour: 360,       // un tour des six couleurs tous les … px dessinés
-  cadence: 1.9,    // grains par seconde et par lieu de croyance
-  vie: 1.6,        // s, durée de vie moyenne d'un grain
-  taille: 5.5,     // px, côté d'un grain (ICÔNES au réglage d'usine)
-  vitesse: 4,      // px/s au départ
+  couleur: 4,      // s, un lieu de croyance reste sur une couleur de l'arc
+  souffle: 4.2,    // s, une respiration
+  taille: 5.5,     // REPÈRE effacé : px, côté d'un grain (ICÔNES au réglage d'usine)
   portee: 1.6,     // près d'un lieu de croyance : jusqu'à … × la portée d'une légende
-  nom: 28,         // px, le nom d'un lieu de croyance (frappe)
-  frappe: 22,      // lettres par seconde ; l'effacement va 4 fois plus vite
+  frappe: 22,      // lettres par seconde, dans la boîte
   anneaux: 0.7,    // anneaux par seconde : 0,3 + p × ceci
   rayon: 55,       // px, rayon final d'un anneau
   duree: 1.4,      // s, vie d'un anneau

@@ -1162,9 +1162,9 @@ export function pietine() {
 // LES RÉGLAGES 1.2. Le Pi fait foi : on lit les siens, puis chaque geste
 // lui est envoyé ; il les garde et les pousse au tableau (src/pi.js).
 // Ailleurs (GitHub Pages, serve.py) /reglages n'existe pas : tiroir caché.
-const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
-                  vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s',
-                  portee: v => '× ' + v, nom: v => v + ' px', frappe: v => v + ' /s', anneaux: v => '+ ' + v + ' /s',
+const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', couleur: v => v + ' s',
+                  souffle: v => v + ' s', taille: v => v + ' px',
+                  portee: v => '× ' + v, frappe: v => v + ' /s', anneaux: v => '+ ' + v + ' /s',
                   rayon: v => v + ' px', duree: v => v + ' s',
                   eclats: v => v, eclatV: v => v + ' px/s', eclatVie: v => v + ' s' };
 
