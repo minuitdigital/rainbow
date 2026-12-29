@@ -12,6 +12,7 @@
 //    fichier      dans photos/
 //    haut         photo verticale : l'étiquette en haut, et la part de la hauteur
 //                 libre au-dessus de l'arc ; absent : l'étiquette est en bas
+//    droite       photo verticale sans place libre : le texte à sa droite
 // =========================================================================
 
 import { geoVec } from './projection.js';
@@ -60,7 +61,7 @@ const LISTE = [
     lien: 'https://commons.wikimedia.org/wiki/File:Circular_rainbow.jpg' },
 
   { lieu: 'Belfort, France', date: '3 août 2014', lon: 6.847, lat: 47.652,
-    auteur: 'Thomas Bresson', licence: 'CC BY 3.0', fichier: 'belfort.jpg',
+    auteur: 'Thomas Bresson', licence: 'CC BY 3.0', fichier: 'belfort.jpg', droite: true,
     lien: 'https://commons.wikimedia.org/wiki/File:2014-08-03_20-51-01_arc-en-ciel-belfort.jpg' },
 
   { lieu: 'Capvern, Hautes-Pyrénées, France', date: '11 mai 2023', lon: 0.318, lat: 43.102,

@@ -108,7 +108,7 @@ class Boite {
       let mh = vert ? L.h : L.h - (q.nom ? 116 : 58);
       for (let i = 0; i < 2; i++) {                            // un crédit sur deux lignes : la photo cède la place
         this.taille(q.img, mw, mh, vert && L.tel ? L.w : 0);
-        if (this.pose && q.haut && t.offsetHeight > q.haut * this.ph) {   // le ciel est trop petit : le texte passe à droite
+        if (this.pose && (q.droite || t.offsetHeight > q.haut * this.ph)) {   // pas la place sur la photo : le texte passe à droite
           this.pose = false;
           e.classList.replace('v', 'd'); e.classList.remove('haut');
           this.taille(q.img, L.w - 140, L.h, L.w);

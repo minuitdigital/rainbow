@@ -779,6 +779,7 @@ html.formule canvas { filter: grayscale(1); }
   .sub .head { margin: 0 -8px; }      /* la marge du corps : au-delà, une barre de défilement */
   .sub:first-child .head { margin-top: -5px; }
   .reading { letter-spacing: 0; gap: 4px; flex-wrap: wrap; }
+  .plaque .choice { gap: 7px; letter-spacing: 0; }     /* sinon « Demain » déborde dès que la barre verticale paraît */
 }
 
 @media (max-width: 620px) {

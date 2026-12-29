@@ -153,7 +153,7 @@ export const r12 = {
   souffle: 4.2,    // s, une respiration
   taille: 5.5,     // REPÈRE effacé : px, côté d'un grain (ICÔNES au réglage d'usine)
   portee: 1.6,     // près d'un lieu de croyance : jusqu'à … × la portée d'une légende
-  frappe: 22,      // lettres par seconde, dans la boîte
+  frappe: 40,      // lettres par seconde, dans la boîte
   anneaux: 0.7,    // anneaux par seconde : 0,3 + p × ceci
   rayon: 55,       // px, rayon final d'un anneau
   duree: 1.4,      // s, vie d'un anneau
