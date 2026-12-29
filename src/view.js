@@ -77,7 +77,7 @@ export const view = {
    *    trait90   la note météo qui vaut 90 (provisoire, ALGORITHME §13)
    *    portee    où s'éteint la tache d'une légende, en degrés depuis le lieu
    *    hasard    part des carrés de 1° (à l'équateur) que tire CHANCE à 100
-   *    division  secondes d'arrêt pour diviser les carrés jusqu'à 1°
+   *    division  secondes d'arrêt pour diviser les pixels jusqu'au plus fin
    *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
    *           cercle des teintes
@@ -100,12 +100,6 @@ export const view = {
   /** La même, pendant que la carte bouge — voir main.js. 1 = pas de baisse. */
   glsMove: 1,
 
-  /**
-   * PIXEL — la tache en blocs de `pix` pixels de page (option P, voir
-   * map.js). 1 = calculée en direct à chaque pixel (option A). Admin, mémorisé.
-   */
-  pix: 1,
-
   /** PALETTE — teintes par tour d'irisation ; 0 = continue. Admin, mémorisé. */
   pal: 0,
 
@@ -115,9 +109,6 @@ export const view = {
    * gauche et droit de cette place. Posés par main.js à chaque mesure.
    */
   ox: 0, oxBut: 0, bord: [0, 0],
-
-  /** La taille des carrés, en degrés : 4, 2, 1, ou 0 = ils se divisent. Admin, mémorisé. */
-  carre: 0,
 
   /** LES COUPURES de l'admin (performance). Mémorisées. */
   cut: { shader: false, ink: false, places: false,

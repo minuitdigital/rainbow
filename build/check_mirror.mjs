@@ -1,10 +1,8 @@
 // Le miroir : `node build/check_mirror.mjs`.
 //
-// Les carrés sont calculés une seule fois (src/carres.js) ; le shader les
-// peint. Ce qui reste écrit deux fois : la case sous un point, la force de la
-// couleur (relue par la LED), la porte et le soleil (page et données). Ce
-// script compare les CONSTANTES, lues comme du texte. La règle elle-même se
-// contrôle avec build/check_carres.mjs.
+// Ce qui reste écrit deux fois : la projection (page et shader), la porte et le
+// soleil (page et données). Ce script compare les CONSTANTES, lues comme du
+// texte. La règle des carrés se contrôle avec build/check_carres.mjs.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,30 +13,14 @@ const src = rel => readFileSync(join(ROOT, rel), 'utf8');
 
 const GLSL = src('src/shader.js');
 const SKY  = src('src/sky.js');
-const CAR  = src('src/carres.js');
+const PROJ = src('src/projection.js');
 const PY   = src('build/make_carres.py');
 
 /** Règle : nom, source et motif, deux fois ; les nombres capturés doivent être égaux, dans l'ordre. */
 const RULES = [
-  ['la colonne sous un point',
-    GLSL, /clamp\(int\(floor\(lon \+ ([\d.]+)\)\), 0, (\d+)\)/,
-    CAR,  /(?=Math\.min\(\d+, Math\.floor\(net\(lon\) \+ (\d+)\))Math\.min\((\d+)/],
-
-  ['la ligne sous un point',
-    GLSL, /clamp\(int\(floor\(lat \+ ([\d.]+)\)\), 0, (\d+)\)/,
-    CAR,  /(?=Math\.min\(\d+, Math\.floor\(net\(lat\) \+ (\d+)\))Math\.min\((\d+)/],
-
-  ['la force du plus faible carré',
-    GLSL, /mix\(([\d.]+), 1\.0, over\) \* uTache/,
-    CAR,  /\(([\d.]+) \+ 0\.70 \* Math\.min\(1, \(v - s\)/],
-
-  ['la palette, un tour',
-    GLSL, /over \* ([\d.]+) \+ uFranges;[\s\S]*?cos\(([\d.]+) \* k \+ vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)\)/,
-    CAR,  /over \* ([\d.]+) \+ L\.franges;[\s\S]*?(?=\[(?:[\d.]+), (?:[\d.]+), (?:[\d.]+)\]\.map\(p => 0\.5 \+ 0\.5 \* Math\.cos\(([\d.]+))\[([\d.]+), ([\d.]+), ([\d.]+)\]/],
-
-  ['le plancher de la palette',
-    GLSL, /clamp\(([\d.]+) \+ ([\d.]+) \* c, 0\.0, 1\.0\)/,
-    CAR,  /Math\.min\(1, ([\d.]+) \+ ([\d.]+) \* \(m \+/],
+  ['la projection',
+    GLSL, /A1 = ([\d.]+), A2 = (-[\d.]+), A3 = ([\d.]+), A4 = ([\d.]+);/,
+    PROJ, /A1 = ([\d.]+), A2 = (-[\d.]+), A3 = ([\d.]+), A4 = ([\d.]+);/],
 
   ['la porte',
     SKY, /export const SUN_MAX = ([\d.]+);/,
@@ -77,8 +59,7 @@ for (const [label, srcA, reA, srcB, reB] of RULES) {
 }
 
 if (bad) {
-  console.error(`\n${bad} divergence(s). Le chiffre lu sous le réticule ne `
-              + 'décrit plus la couleur affichée.');
+  console.error(`\n${bad} divergence(s) : une copie ne suit plus l'autre.`);
   process.exit(1);
 }
 console.log('\nLe miroir tient.');

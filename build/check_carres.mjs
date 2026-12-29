@@ -63,9 +63,10 @@ if (process.argv[2]) {
   LEGENDS.splice(0, Infinity, ...planche.HAUTS.map(([nom, lon, lat]) => ({ nom, lon, lat, dit: '', src: null })));
 }
 
-const { view, couloir, dateAt, elapsedHours, faceNorth } = await import('../src/view.js');
+const { view, couloir, dateAt, elapsedHours } = await import('../src/view.js');
 const { initWeather } = await import('../src/weather.js');
-const { compose, shown, sunOf, motDe, valueAt, divide, partsAt, plusFort } = await import('../src/carres.js');
+const { compose, grille, shown, sunOf, motDe, valueAt, divide, partsAt, plusFort } = await import('../src/carres.js');
+const { recevoir, valeur, casesDe, pixSous, centrePix } = await import('../src/formes.js');
 const { sunElev, legendSquares } = await import('../src/sky.js');
 
 await new Promise(ok => initWeather(ok));
@@ -77,8 +78,8 @@ const check = (ok, what, more = '') => {
   console.log((ok ? '✓ ' : '✗ ') + what + (more ? ' — ' + more : ''));
   if (!ok) bad++;
 };
-/** L'heure H du 28 décembre, carrés de s degrés. La copie de la grille. */
-const at = (H, s) => { view.when = H - 1; view.carre = s; compose(); return Uint8Array.from(shown); };
+/** L'heure H du 28 décembre. La copie de la grille de 1°. */
+const at = H => { view.when = H - 1; compose(); return Uint8Array.from(grille); };
 const K0 = Date.UTC(2026, 11, 28) / 3600000;
 const lon = i => i % 360 - 179.5, lat = i => Math.floor(i / 360) - 89.5;
 
@@ -87,47 +88,56 @@ view.when = 13;
 check(dateAt(elapsedHours()).toISOString().startsWith('2026-12-28T13:30'), 'le 28 décembre est joué, à la vraie heure');
 
 const lit = [], high = [];
-let coarse = true;
 for (let H = 1; H < 24; H++) {
-  const g = at(H, 1);
+  const g = at(H);
   lit.push(g.filter(v => v).length);
   high.push(g.filter(v => v >= 90).length);
-  for (const s of [2, 4]) {
-    const G = at(H, s);
-    for (let y = 0; y < 180; y += s) for (let x = 0; x < 360; x += s) {
-      let m = 0;
-      for (let v = 0; v < s; v++) for (let u = 0; u < s; u++) m = Math.max(m, g[(y + v) * 360 + x + u]);
-      for (let v = 0; v < s; v++) for (let u = 0; u < s; u++) coarse &&= G[(y + v) * 360 + x + u] === m;
-    }
-  }
 }
 check(Math.min(...lit) === 1802 && Math.max(...lit) === 3638, 'carrés de 1° allumés', Math.min(...lit) + ' à ' + Math.max(...lit));
 check(Math.min(...high) === 2 && Math.max(...high) === 29, 'carrés à 90 ou plus', Math.min(...high) + ' à ' + Math.max(...high));
-check(coarse, 'un carré de 2° ou 4° vaut le plus fort de ses carrés de 1°');
 
-let same = true;
-for (const s of [1, 2, 4]) {
-  const g = at(14, s);
-  for (let i = 0; i < g.length; i += 97)
-    same &&= Math.round(100 * plusFort(partsAt(lon(i), lat(i), K0 + 14)).v) === g[i];
+// Les pixels (§29 A), à leurs trois finesses. Tout recevoir ne se défait pas : du plus gros au plus fin.
+const sud = [];
+for (let i = 0; i < 64800; i += 97) sud.push([lon(i), lat(i)]);
+for (const [x, y] of [[-180, -90], [180, 90], [0, 0], [-60, -20]]) sud.push([x, y]);
+let gros = null;
+for (const s of [4, 2, 1]) {
+  const g = at(14);
+  let fort = true, meme = true, emboite = true;
+  sud.forEach(([x, y], n) => {
+    const [f, p] = pixSous(x, y), v = valeur(x, y);
+    fort &&= f === s && v === Math.max(...casesDe(f, p).map(j => g[j]));
+    meme &&= Math.round(100 * plusFort(partsAt(x, y, K0 + 14)).v) === v && valueAt(x, y) === v / 100;
+    const [cx, cy] = centrePix(f, p);
+    emboite &&= String(pixSous(cx, cy)) === String([f, p]) && (!gros || v <= gros[n]);
+  });
+  check(fort, `finesse ${s} : un pixel vaut la plus forte de ses cases`);
+  check(meme, `finesse ${s} : le passé (panneau) et la carte disent le même chiffre`);
+  check(emboite, `finesse ${s} : les pixels s'emboîtent, un pixel qui se divise ne monte jamais`);
+  gros = sud.map(([x, y]) => valeur(x, y));
+  if (s === 1) break;
+  for (let i = 0; i < 64800; i++) for (const d of [-0.25, 0.25]) for (const e of [-0.25, 0.25]) {
+    const [f, p] = pixSous(lon(i) + d, lat(i) + e);
+    if (f === s) recevoir({ s, p });
+  }
+  view.look.trait90 = 1; compose(); view.look.trait90 = 0.301;        // refaire les pixels
 }
-check(same, 'le passé (panneau) et la carte disent le même chiffre');
 
 view.look.sens = 0;
-const [lo, hi] = couloir(), narrow = at(14, 1), sun = sunOf(K0 + 14);
+const [lo, hi] = couloir(), narrow = at(14), sun = sunOf(K0 + 14);
 view.belief.l = view.belief.c = 100;
-const all = at(14, 1);
+const all = at(14);
 const inside = g => g.every((v, i) => { const h = sunElev(lon(i), lat(i), sun); return !v || (h > lo && h <= hi); });
 check(lo === 10 && hi === 20, 'SENSIBILITÉ à – : le couloir va de 10° à 20°');
 check(narrow.some(v => v) && inside(narrow) && inside(all), 'rien ne s’allume hors du couloir, légendes et chance comprises');
 view.look.sens = 1;
 
-const three = at(14, 1);
-view.belief = { m: 100, l: 0, c: 0 }; const m = at(14, 1);
-view.belief = { m: 0, l: 100, c: 0 }; const l = at(14, 1);
-view.belief = { m: 0, l: 0, c: 100 }; const c = at(14, 1);
-view.belief = { m: 50, l: 0, c: 0 }; const half = at(14, 1);
-view.belief = { m: 0, l: 0, c: 0 }; const none = at(14, 1);
+const three = at(14);
+view.belief = { m: 100, l: 0, c: 0 }; const m = at(14);
+view.belief = { m: 0, l: 100, c: 0 }; const l = at(14);
+view.belief = { m: 0, l: 0, c: 100 }; const c = at(14);
+view.belief = { m: 50, l: 0, c: 0 }; const half = at(14);
+view.belief = { m: 0, l: 0, c: 0 }; const none = at(14);
 view.belief = { m: 100, l: 0, c: 0 };
 check(three.every((v, i) => v === Math.max(m[i], l[i], c[i])), 'la plus forte des trois gagne');
 const pres = legendSquares(1.5);
@@ -135,7 +145,7 @@ check(l.some(v => v) && l.every((v, i) => !v || pres[i] > 0), 'LÉGENDES seul : 
 check(half.every((v, i) => Math.abs(v - m[i] / 2) <= 1) && none.every(v => !v), 'MÉTÉO multiplie ; tout à 0, rien');
 
 // Légendes et chance (§27) : les trois boutons à 100, heure par heure.
-const seul = (H, m, l, c) => { view.belief = { m, l, c }; return at(H, 1); };
+const seul = (H, m, l, c) => { view.belief = { m, l, c }; return at(H); };
 const compte = { l: [], c: [], l90: [] };
 let lieux = true, ajoute = true, neuf = true, avant = null;
 for (let H = 0; H < 24; H++) {
@@ -156,23 +166,22 @@ check(!planche || (plage(compte.l) === '22 à 128' && plage(compte.c) === '46 à
   'carrés dus à une légende, à la chance', plage(compte.l) + ', ' + plage(compte.c));
 check(ajoute, 'monter CHANCE ajoute des carrés sans en déplacer');
 check(neuf, 'les carrés de chance changent à chaque heure');
-const lan = seul(14, 0, 70, 0)[Math.floor(48.73 + 90) * 360 + Math.floor(-3.46 + 180)];
-check(lan === 70 && motDe(lan) === "J'y crois !", 'LÉGENDES à 70 : Lannion', lan + ', ' + motDe(lan));
+view.look.sens = 1;
+let vus = 0, faux = [];
+for (let H = 0; H < 24; H++) {
+  seul(H, 0, 70, 0);
+  for (const q of LEGENDS) {
+    const h = sunElev(Math.floor(q.lon) + 0.5, Math.floor(q.lat) + 0.5, sunOf(K0 + H));
+    if (h <= 0 || h > 42) continue;
+    vus++;
+    if (Math.round(valueAt(q.lon, q.lat) * 100) !== 70) faux.push(q.nom + ' ' + H + ' h');
+  }
+}
+check(!faux.length && motDe(70) === "J'y crois !", 'LÉGENDES à 70 : 70 sur chaque lieu, tant qu’il est dans la porte', faux.join(', ') || vus + ' cas');
 view.belief = { m: 100, l: 0, c: 0 };
 
-// La division : autour du piéton, jusqu'à 1°, sans jamais monter le chiffre.
-Object.assign(view, { W: 1024, H: 600, baseScale: 200, zoom: 8 });
-const pic = m.indexOf(Math.max(...m));
-faceNorth(lon(pic), lat(pic));
-const before = at(14, 0);
-divide(0);
-const wait = divide(3000); compose();
-const mid = Uint8Array.from(shown);
-divide(10000); compose();
-check(wait > 0 && before.every((v, i) => mid[i] <= v && shown[i] <= mid[i]), 'un carré qui se divise ne monte jamais');
-check(mid.some((v, i) => v !== before[i]) && [-1, 0, 1].every(d => shown[pic + d] === m[pic + d]), 'à la fin, 1° sous le piéton');
 check(motDe(0) === '' && motDe(9) === 'À peine…' && motDe(10) === 'Bof…' && motDe(100) === "J'en suis sûr !", 'les dix mots');
-check(valueAt(-180, -90) === shown[0] / 100 && valueAt(180, 90) === shown[359 + 179 * 360] / 100, 'les bords du monde');
+
 
 // ----------------------------------------------------------- la planche
 /** Un des carrés de 1° du carré a son centre à moins de 0,05° d'un bord du couloir. */
@@ -186,7 +195,8 @@ function auBord(x, y, s, k) {
 }
 
 // 0 h : sa météo ignore l'heure d'avant (POUR-ORCA-FAIT §26 B) ; là, sans MÉTÉO.
-if (planche) for (const s of [1, 2, 4]) {
+if (planche) {
+  const s = 1;
   // Au bord exact du couloir, la page (déclinaison à l'heure) et la planche (à la
   // journée) peuvent trancher à l'inverse : on les compte, à 0,05° près du bord.
   let worst = 0, off = 0, bord = 0, total = 0;
@@ -194,7 +204,7 @@ if (planche) for (const s of [1, 2, 4]) {
     for (let H = m ? 1 : 0; H < 24; H++) {
       view.belief = { m, l, c };
       view.look.sens = sens / 100;
-      const P = planche.carres(s, H, m, l, c, sens), g = at(H, s);
+      const P = planche.carres(s, H, m, l, c, sens), g = at(H);
       for (let y = 0; y < 180; y += s) for (let x = 0; x < 360; x += s) {
         const p = P.get(y / s * (360 / s) + x / s)?.[0] ?? 0, v = g[y * 360 + x];
         if (p) total++;

@@ -161,7 +161,7 @@ const KNOBS = {
   's-hasard':   { fmt: t => tween(0, 0.01, t).toFixed(4).replace('.', ','),
                   apply: t => { view.look.hasard = tween(0, 0.01, t); repaint(); } },
 
-  // La division des carrés à l'arrêt, du premier au dernier.
+  // La division des pixels à l'arrêt, du premier au dernier.
   's-division': { fmt: t => (t * 20).toFixed(1) + ' s',
                   apply: t => { view.look.division = t * 20; restart(); repaint(); } },
 
@@ -450,10 +450,10 @@ const NOTES = {
     nom: 'shader',
     quoi: 'Le temps que la carte graphique passe à peindre la carte, mesuré '
         + 'par le pilote lui-même et non à la montre. C’est du MATÉRIEL pur : '
-        + 'la projection inversée, les aplats, l’irisation — tout ce '
+        + 'la projection inversée, les aplats, le couloir — tout ce '
         + 'qui est calculé pixel par pixel.',
     pourquoi: 'Il monte avec le nombre de pixels (voir « pixels » plus bas), '
-        + 'pas avec la météo : les carrés arrivent tout calculés. Pour le faire baisser d’un coup : passer la machine sur '
+        + 'pas avec la météo : la tache a son calque à elle (« carte »). Pour le faire baisser d’un coup : passer la machine sur '
         + '« mini ». Un tiret veut dire que le navigateur refuse l’extension de '
         + 'mesure — pas que c’est gratuit.'
   },
@@ -470,12 +470,12 @@ const NOTES = {
   },
   map: {
     nom: 'carte',
-    quoi: 'L’envoi des réglages au processeur graphique : une vingtaine de '
-        + 'nombres, et l’ordre de dessiner un triangle.',
-    pourquoi: 'Ce chiffre est toujours minuscule, et c’est normal — il ne dit '
-        + 'RIEN du coût de la carte. L’ordre de dessiner rend la main avant que '
-        + 'le shader ait commencé son travail ; ce travail est sur la ligne '
-        + '« shader ». Ne cherche pas à optimiser ici.'
+    quoi: 'Les pixels de la tache, dessinés un à un dans leur calque, et l’envoi '
+        + 'des réglages au processeur graphique.',
+    pourquoi: 'Il monte avec le nombre de pixels de la tache à l’écran. Il ne dit '
+        + 'rien du coût du fond : l’ordre de dessiner rend la main avant que '
+        + 'le shader ait commencé son travail, qui est sur la ligne '
+        + '« shader ».'
   },
   ink: {
     nom: 'encre',
@@ -595,14 +595,11 @@ const STORE_KEY = 'estimateur.reglages.3';
 // publique repart à chaque visite des défauts du code (DECISIONS §14).
 const KEEP = ['pi', 'admin'].some(k => new URLSearchParams(location.search).has(k));
 
-// PIXEL et PALETTE : les cases de l'admin, et seules valeurs admises.
-const PIX = [1, 3, 4, 6, 8, 12];
 // Le Pi (« ?pi ») reçoit une fois les réglages légers (REPRISE §4) ; ensuite
 // l'admin les change librement. Le drapeau survit aux enregistrements.
-const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, pix: 3, coasts: 'aucune' };
+const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, coasts: 'aucune' };
 let piDone = false;
 const PAL = [0, 6, 8, 12];
-const CARRES = [0, 4, 2, 1];
 const COASTS = ['aucune', 'encre', 'shader'];
 
 function saveKnobs() {
@@ -614,7 +611,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pix: view.pix, pal: view.pal, coasts: view.coasts, carre: view.carre, pi: piDone, sens: 3 };
+                pal: view.pal, coasts: view.coasts, pi: piDone, sens: 3 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -652,9 +649,7 @@ function loadKnobs() {
     if (typeof o.cut[k] === 'boolean') view.cut[k] = o.cut[k];
   if ([0.8, 0.85, 0.9, 0.95, 1].includes(o.gls)) view.gls = o.gls;
   if ([0.3, 0.45, 0.6, 1].includes(o.glsMove)) view.glsMove = o.glsMove;
-  if (PIX.includes(o.pix)) view.pix = o.pix;
   if (PAL.includes(o.pal)) view.pal = o.pal;
-  if (CARRES.includes(o.carre)) view.carre = o.carre;
   if (COASTS.includes(o.coasts)) view.coasts = o.coasts;
   if (o.plis) for (const [, bodyId] of FOLDS)
     if (typeof o.plis[bodyId] === 'boolean') folded[bodyId] = o.plis[bodyId];
@@ -1261,12 +1256,6 @@ export function initPanel(invalidate, resize, shaderProfile) {
     input.addEventListener('change', () => { view.glsMove = pc / 100; repaint(); saveKnobs(); });
   }
 
-  // PIXEL et PALETTE — voir `view.pix`, `view.pal`.
-  for (const n of PIX) {
-    const input = byId('pix-' + n);
-    input.checked = view.pix === n;
-    input.addEventListener('change', () => { view.pix = n; repaint(); saveKnobs(); });
-  }
   for (const k of COASTS) {
     const input = byId('cote-' + k);
     input.checked = view.coasts === k;
@@ -1278,13 +1267,6 @@ export function initPanel(invalidate, resize, shaderProfile) {
     input.addEventListener('change', () => { view.pal = n; repaint(); saveKnobs(); });
   }
 
-  // LES CARRÉS : ils se divisent (0), ou une taille fixe — voir `view.carre`.
-  for (const n of CARRES) {
-    const input = byId('car-' + n);
-    input.checked = view.carre === n;
-    input.addEventListener('change', () => { view.carre = n; repaint(); saveKnobs(); });
-  }
-
   // LE SHADER EN DÉTAIL. Le texte d'attente d'abord, la mesure à l'image
   // suivante : sinon la page se fige sans rien dire.
   byId('gpu-prof').addEventListener('click', () => {
@@ -1294,8 +1276,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
       const r = profile();
       if (!r) return;
       const ms = v => v.toFixed(v < 10 ? 2 : 1) + ' ms';
-      const rows = [['une image', r.tout], ['socle', r.socle], ['relief', r.relief],
-                    ['tache', r.tache]];
+      const rows = [['une image', r.tout], ['socle', r.socle], ['relief', r.relief]];
       list.innerHTML = rows.map(([n, v]) =>
         `<div class="gauge deep"><span>${n}</span><em>${ms(v)}</em></div>`).join('');
       repaint();

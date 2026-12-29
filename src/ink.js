@@ -7,10 +7,11 @@
 //  qui gênerait un arc disparaît, jamais l'inverse.
 // =========================================================================
 
-import { DEG, RAD, M, fy, fyp, theta, largeur, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
+import { DEG, RAD, M, fy, fyp, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
 import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
 import { zones } from './zones.js';
 import { valueAt, motDe, fondDe } from './carres.js';
+import { bordDuMonde } from './formes.js';
 import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
 import { PHOTOS } from './photos.js';
@@ -931,12 +932,7 @@ export function trace(centre, ouvert) {
   }
 
   // Le bord de la Terre ; au-delà, du blanc.
-  ink.beginPath();
-  for (const s of [1, -1]) for (let a = -90; a <= 90; a += 3) {
-    const t = theta(a * s);
-    ink.lineTo(sx(s * Math.PI * largeur(t)), sy(fy(t)));
-  }
-  ink.closePath();
+  bordDuMonde(ink);
   ink.strokeStyle = 'rgba(13,16,21,.45)'; ink.lineWidth = 1; ink.stroke();
 
   // Les traits, puis le repère SOUS le piéton : le piéton se tient dessus.

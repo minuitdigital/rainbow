@@ -21,9 +21,10 @@
   }
 </script>
 
-<!-- Deux calques superposés : la carte, calculée par le processeur
-     graphique, et l'encre, tracée en 2D par-dessus. -->
+<!-- Trois calques superposés : le fond, calculé par le processeur
+     graphique ; la tache, en multiplication ; et l'encre par-dessus. -->
 <canvas id="gl" class="layer"></canvas>
+<canvas id="tache" class="layer"></canvas>
 <canvas id="ink" class="layer"></canvas>
 
 <!-- =====================================================================
@@ -585,25 +586,6 @@
               <label><input type="radio" name="glm" id="glm-60"><b>60</b></label>
               <label><input type="radio" name="glm" id="glm-100" checked><b>idem</b></label>
             </div>
-            <!-- PIXEL : la tache calculée par blocs, le fond reste net.
-                 « direct » = chaque pixel. Mémorisé. -->
-            <div class="choice cut stack">
-              <span>tache, en px</span>
-              <label><input type="radio" name="pix" id="pix-1" checked><b>direct</b></label>
-              <label><input type="radio" name="pix" id="pix-3"><b>3</b></label>
-              <label><input type="radio" name="pix" id="pix-4"><b>4</b></label>
-              <label><input type="radio" name="pix" id="pix-6"><b>6</b></label>
-              <label><input type="radio" name="pix" id="pix-8"><b>8</b></label>
-              <label><input type="radio" name="pix" id="pix-12"><b>12</b></label>
-            </div>
-            <!-- CARRÉS : ils se divisent à l'arrêt, ou une taille fixe, pour comparer. -->
-            <div class="choice cut stack">
-              <span>carr&#233;s</span>
-              <label><input type="radio" name="car" id="car-0" checked><b>divis&#233;s</b></label>
-              <label><input type="radio" name="car" id="car-4"><b>4&#176;</b></label>
-              <label><input type="radio" name="car" id="car-2"><b>2&#176;</b></label>
-              <label><input type="radio" name="car" id="car-1"><b>1&#176;</b></label>
-            </div>
             <!-- PALETTE : l'irisation en N teintes franches. -->
             <div class="choice cut stack">
               <span>palette</span>
@@ -635,7 +617,7 @@
               <label><input type="checkbox" id="cut-callouts"><b>&#233;tiquettes</b></label>
             </div>
             <div class="choice cut stack">
-              <span>dans le shader</span>
+              <span>dans la carte</span>
               <label><input type="checkbox" id="cut-relief"><b>relief</b></label>
               <label><input type="checkbox" id="cut-tache"><b>tache</b></label>
             </div>

@@ -11,7 +11,8 @@
 import { DEG, RAD, wrap180, flatten, geoVec, matT } from './projection.js';
 import { view, sx, sy, scale, couloir } from './view.js';
 import { openFor, sunElev, SUN_MAX } from './sky.js';
-import { shown, tailleOf, valueAt } from './carres.js';
+import { shown, valueAt } from './carres.js';
+import { pixCase, centrePix } from './formes.js';
 
 const NX = 360, N = NX * 180;
 const ECART = 120;              // px entre deux sommets
@@ -102,10 +103,9 @@ function sommets(at) {
       const q = at(j), d = q ? Math.hypot(q.x - mx / n, q.y - my / n) : Infinity;
       if (d < bd) { bd = d; best = j; }
     }
-    const s = tailleOf(best), x = best % NX, y = Math.floor(best / NX), q = at(best);
-    // Le milieu du carré affiché, et non de la case de 1° ; q reste assez juste.
-    cand.push({ i: best, v, x: q.x, y: q.y,
-                lon: x - x % s - 180 + s / 2, lat: y - y % s - 90 + s / 2 });
+    // Le milieu du pixel affiché, et non de la case de 1° ; q reste assez juste.
+    const [lon, lat] = centrePix(...pixCase(best)), q = at(best);
+    cand.push({ i: best, v, x: q.x, y: q.y, lon, lat });
   }
   // À égalité, le plus près du piéton : l'ordre ne dépend pas du balayage.
   cand.sort((a, b) => b.v - a.v || at(a.i).d - at(b.i).d);

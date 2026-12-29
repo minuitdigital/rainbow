@@ -58,6 +58,7 @@ body {
   display: block;
 }
 #gl  { z-index: 0; background: var(--paper); }
+#tache { z-index: 0; pointer-events: none; mix-blend-mode: multiply; }
 #ink { z-index: 1; touch-action: none; cursor: grab; }
 #ink.dragging { cursor: grabbing; }
 

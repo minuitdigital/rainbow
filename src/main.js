@@ -10,9 +10,10 @@ import { view, measure, centre, coast, anchorTo, simDate,
          beatFrame, rig, heureNow, wxOn, noteLoad } from './view.js';
 import { initWeather, keepFresh } from './weather.js';
 import { solar } from './sky.js';
-import { compose, divide, restart, sunOf } from './carres.js';
+import { compose, divide, restart, sunOf, teinte } from './carres.js';
+import { initFormes, peindre } from './formes.js';
 import { scan } from './zones.js';
-import { initMap, paint, uploadSquares, profileShader } from './map.js';
+import { initMap, paint, profileShader } from './map.js';
 import { initInk, rescale, trace, recordTrait, iconsLive, iconsPopping, halosLive, signesLive, etiqLive, measureRail } from './ink.js';
 import { initPanel, refreshPanel, weatherArrived, plaque, posZoom, ledLevel, pietine } from './panel.js';
 import { initPi } from './pi.js';
@@ -156,10 +157,10 @@ function frame(now) {
     const when = simDate();
     const sun = solar(when);
 
-    // À l'arrêt, les carrés se divisent autour du piéton.
+    // À l'arrêt, les pixels se divisent autour du piéton.
     let wait = 0;
     if (moving) restart(); else wait = divide(now);
-    if (compose()) uploadSquares();
+    compose();
 
     // Les zones sont ré-examinées quelques fois par seconde (`rig().scanMs`) ;
     // le tracé suit chaque image, les points étant rangés en géographique.
@@ -176,6 +177,7 @@ function frame(now) {
     const c = centre();
     const t0 = performance.now();
     paint(glCv, sunOf(heureNow()));
+    peindre(teinte);
     const t1 = performance.now();
     trace(c, ouvert());
     const t2 = performance.now();
@@ -227,6 +229,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   fallback.hidden = false;
   lever();
 } else {
+  initFormes(document.getElementById('tache'));
   initInk(inkCv);
   // Le panneau avant la main : les réglages mémorisés doivent être posés
   // avant la première image. `resize` sert au changement de machine (dpr).
