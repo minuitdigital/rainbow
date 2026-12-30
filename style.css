@@ -745,6 +745,16 @@ html.formule canvas { filter: grayscale(1); }
 .bt.d .tx { flex: 1; min-width: 0; padding: 10px 10px 10px 12px; }
 .bt.d .nom { font-size: 18px; line-height: 22px; }
 
+/* Téléphone : la photo petite, son nom et son crédit à côté. On la touche, elle s'ouvre. */
+.bt.mini { align-items: center; }
+.bt.mini .tx { padding: 14px 6px 6px 8px; }
+.bt.mini .nom { font-size: 12px; line-height: 15px; }
+.bt.mini .lieu, .bt.mini .nom ~ .lieu { font-size: 10px; line-height: 13px; margin-top: 2px; }
+.bt.mini .src { font-size: 9px; line-height: 11px; margin-top: 4px; }
+.bt.mini::after, .bt.grand::after { content: "+"; position: absolute; top: 0; right: 6px; font-size: 16px; line-height: 20px; color: #6f767f; }
+.bt.grand::after { content: "–"; top: auto; bottom: 6px; }
+.bt.grand { z-index: 5; }
+
 /* Le poème, par-dessus la carte. Il ne prend pas la main. */
 .poeme {
   position: fixed;
@@ -815,7 +825,6 @@ html.formule canvas { filter: grayscale(1); }
 /* On touche plus large que le signe. */
 .cmds .r button, .cmds .ctl, .cmds .onglet { position: relative; }
 .cmds .r button::after { content: ""; position: absolute; inset: -6px -8px; }
-.cmds .half { display: none; }
 .cmds .cases { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(9, 42px);
   column-gap: 16px; padding: 0 10px 6px; }
 .cmds .case { display: grid; grid-template-columns: 1fr 10px auto 10px; column-gap: 4px; align-items: center; border-bottom: 1px solid rgba(20, 22, 26, .1); }
@@ -864,9 +873,9 @@ html.formule canvas { filter: grayscale(1); }
 .cmds.col .tete { height: 24px; padding: 0 8px 0 10px; letter-spacing: .1em; font-size: 11.5px; }
 .cmds.col .touche, .cmds.col.bas .touche { top: 0; bottom: auto; left: calc(100% + 8px); white-space: nowrap; }
 .cmds.col.adroite .touche { left: auto; right: calc(100% + 8px); }
-/* Sur ordinateur, pas de boîte : les commandes écrites sur la carte, avec un liseré
+/* Pas de boîte : les commandes écrites sur la carte, avec un liseré
    blanc. Le titre garde la sienne : c'est la poignée. */
-@media (min-width: 701px) {
+@media all {
   .cmds:not(.folded) { background: none; border-color: transparent; box-shadow: none; }
   .cmds:not(.folded) .tete { background: #fff; border: 1px solid #c9ced6; }
   .cmds.prise .tete { border-color: #14161a; }
@@ -878,18 +887,26 @@ html.formule canvas { filter: grayscale(1); }
 /* Elle remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
 html.commandes .iface-on { display: none; }
 @media (max-width: 700px) {
-  .cmds { left: calc(8px + env(safe-area-inset-left, 0px)); top: auto;
-    bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); touch-action: none; }
-  .cmds .tete { height: 40px; }
-  .cmds .half { display: block; }
-  .cmds .r button::after { inset: -12px -8px; }
-  .cmds .cases { grid-auto-flow: row; grid-template-rows: none; grid-auto-rows: 48px; }
-  .cmds .case { order: var(--o); }
-  .cmds .ctl::after { inset: -10px -8px; }
-  .cmds[data-half="1"] .case[data-half="2"],
-  .cmds[data-half="2"] .case[data-half="1"] { display: none; }
+  .cmds { left: 0; top: env(safe-area-inset-top, 0px); }
+  .cmds.col:not(.folded) { width: 178px; }
+  .cmds.folded .touche { display: none; }
+  .cmds.col .tete { height: 34px; }
+  .cmds .r button::after { inset: -12px -14px; }
+  .cmds.col:not(.folded) .cases { padding: 2px 10px 4px 6px; }
+  .cmds.col .case { column-gap: 5px; }
+  .cmds.col .ctl { width: 24px; height: 24px; }
+  /* On touche toute la hauteur de la rangée, du – au + et jusqu'au bord. */
+  .cmds.col .ctl::after { inset: calc((24px - var(--case)) / 2) -26px calc((24px - var(--case)) / 2) -34px; }
+  body:has(.bt.grand) .cmds { pointer-events: none; }   /* la photo ouverte les couvre : la touche la referme, elle ne règle rien */
+  .poeme img { max-width: calc(100vw - 48px); height: auto; }   /* entière dans la largeur */
   html.commandes .plein { display: none; }
-  html.commandes .rail { width: 100%; height: auto; max-height: 100%; }
+  /* L'interface : elle défile au doigt. Safari ne fait pas défiler un cadre qui
+     laisse passer le doigt (pointer-events: none), même touché sur une boîte. */
+  html.commandes body:not(.bare) .rail { width: 100%; height: 100dvh; padding-left: 38px; pointer-events: auto;
+    touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  html.commandes body:not(.bare) .rail > * { flex-shrink: 0; }
+  body:not(.bare) .cmds:not(.folded) { background: rgba(255, 255, 255, .94); }   /* par-dessus l'interface : lisible */
+  html.commandes body.bare .rail { width: auto; }
 }
 /* L'écran de la formule couvre tout, sauf COMMANDES : FORMULE s'y éteint. */
 html.formule .cmds { z-index: 55; }

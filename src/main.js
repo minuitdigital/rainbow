@@ -29,16 +29,16 @@ const inkCv = document.getElementById('ink');
 
 function resize() {
   // Le piéton au milieu de la carte libre : entre COMMANDES ouverte, collée à un
-  // bord, et le panneau. Il y glisse ; le zoom ne change pas. Rien sur téléphone.
+  // bord, et le panneau. Il y glisse ; le zoom ne change pas. Sur téléphone, le panneau ne compte pas.
   const W = glCv.clientWidth, cadre = s => document.querySelector(s)?.getBoundingClientRect();
   let g = 0, d = W;
-  if (W > 700) {
-    const rail = document.body.classList.contains('bare') ? null : cadre('.rail');
+  {
+    const rail = W <= 700 || document.body.classList.contains('bare') ? null : cadre('.rail');
     if (rail?.width) d = rail.left;
     const cmds = cadre('#plaquette:not(.folded)');
     if (cmds && cmds.left < 40) g = cmds.right;
     else if (cmds && cmds.right > W - 40) d = Math.min(d, cmds.left);
-    if (d - g < 200) { g = 0; d = W; }         // plus de place libre : le milieu de l'écran
+    if (d - g < (W > 700 ? 200 : 150)) { g = 0; d = W; }         // plus de place libre : le milieu de l'écran
   }
   view.bord = [g, d];
   view.oxBut = Math.round((g + d - W) / 2);
