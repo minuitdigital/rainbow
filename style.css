@@ -897,6 +897,7 @@ html.commandes .iface-on { display: none; }
   .cmds.col .ctl { width: 24px; height: 24px; }
   /* On touche toute la hauteur de la rangée, du – au + et jusqu'au bord. */
   .cmds.col .ctl::after { inset: calc((24px - var(--case)) / 2) -26px calc((24px - var(--case)) / 2) -34px; }
+  body:has(.bt.grand) .cmds { pointer-events: none; }   /* la photo ouverte les couvre : la touche la referme, elle ne règle rien */
   html.commandes .plein { display: none; }
   /* L'interface : elle défile au doigt. Safari ne fait pas défiler un cadre qui
      laisse passer le doigt (pointer-events: none), même touché sur une boîte. */
