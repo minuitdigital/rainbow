@@ -18,6 +18,8 @@ import { evenement } from './son.js';
 const OUVRE = 40, PART = 12;             // px : l'anneau est à portée ; le piéton est reparti
 const LOIN = 100, LOIN_TEL = 80;         // px gardés libres autour du piéton
 const ATTENTE = 400;                     // ms à l'arrêt, ou près d'un lieu
+const ATTENTE_TEL = 700;                 // une photo, sur téléphone : on ne l'ouvre pas entre deux glissés
+const VIGNETTE = 140;                    // px : le côté du carré, la photo petite
 const BOITE = 0.7, PH0 = 0.35, PH1 = 1.8, ETIQ = 1.6;   // s : la boîte, la photo, l'étiquette posée dessus
 const EFFACE = 2.5, CARRE = 8;
 const PIXELS = [32, 16, 8, 4, 2];
@@ -26,10 +28,27 @@ const HAUT_MIN = 240;                    // px sous COMMANDES ; en dessous, l'au
 const b01 = x => Math.max(0, Math.min(1, x));
 
 let repaint = () => {};
-export function initBoite(invalidate) { repaint = invalidate; }
+export function initBoite(invalidate) {
+  repaint = invalidate;
+  // Téléphone : la photo est petite ; on la touche, elle s'ouvre en grand ; on la retouche, elle
+  // se range. La boîte ne prend pas le doigt : un glissé commencé dessus bouge toujours la carte.
+  const carte = document.getElementById('ink');
+  let p = null;
+  carte.addEventListener('pointerdown', e => { p = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  carte.addEventListener('pointerup', e => {
+    const tape = p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 8 && performance.now() - p.t < 400;
+    p = null;
+    if (!tape || !boite?.q.img || !boite.tel) return;
+    const r = boite.e.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    grand = !grand;
+    repaint();
+  });
+}
 
 /** Le lieu ou la photo dont la boîte est ouverte : son signe grossit. */
 let boite = null;
+let grand = false;                       // téléphone : la photo touchée, en grand
 export const ouvert = () => boite && boite.q;
 
 // ------------------------------------------------------------- la place
@@ -39,8 +58,9 @@ function libre() {
   const { W, H } = view, cx = W / 2 + view.oxBut;
   const r = document.querySelector('#plaquette')?.getBoundingClientRect();
   if (W <= 700) {
-    const pris = r && r.width > W / 2 && r.top > H / 3;       // COMMANDES ouverte : juste au-dessus
-    return { tel: true, x: 8, b: pris ? H - r.top + 8 : 8, w: W - 16, h: H / 2 - 8 - LOIN_TEL };
+    if (grand) return { tel: true, grand, x: 8, b: 8, w: W - 16, h: H * 0.8 };   // par-dessus COMMANDES
+    const [g, d] = view.bord;                                 // COMMANDES ouverte : à côté
+    return { tel: true, x: g + 8, b: 8, w: d - g - 16, h: H / 2 - 8 - LOIN_TEL };
   }
   const b = document.documentElement.classList.contains('pi') ? 16 : 40;   // la page publique : au-dessus du bouton plein écran
   const cote = (x0, x1) => {
@@ -62,10 +82,11 @@ function libre() {
 
 class Boite {
   constructor(q, L) {
-    this.q = q; this.cle = cle(L); this.u = this.n = this.vu = 0;
+    this.q = q; this.cle = cle(L); this.tel = !!L.tel;
+    const mini = this.mini = !!q.img && L.tel && !L.grand; this.u = this.n = this.vu = 0;
     this.lettres = []; this.fin = [];
     const e = this.e = document.createElement('div');
-    e.className = 'bt' + (L.tel ? ' tel' : '');
+    e.className = 'bt' + (L.tel ? ' tel' : '') + (mini ? ' mini' : '') + (L.grand ? ' grand' : '');
     e.style.left = L.x + 'px'; e.style.bottom = L.b + 'px';
     e.append(this.c = document.createElement('canvas'));
     const D = this.D = Math.min(2, view.dpr);
@@ -73,7 +94,7 @@ class Boite {
     const vert = q.img && q.img.height > q.img.width;
     this.pose = vert && !L.tel;                                // le texte posé sur la photo
     if (q.img) {
-      if (vert) e.classList.add(L.tel ? 'd' : 'v');
+      if (vert || mini) e.classList.add(L.tel ? 'd' : 'v');
       if (this.pose && q.haut) e.classList.add('haut');
       e.append(this.d = document.createElement('div'));
     } else e.style.width = Math.min(L.tel ? 374 : 320, L.w) + 'px';
@@ -96,7 +117,7 @@ class Boite {
       }
       t.append(o);
     };
-    if (q.nom) { add('nom', q.nom, true); add('dit', q.dit, true); }
+    if (q.nom) { add('nom', q.nom, true); if (!mini) add('dit', q.dit, true); }
     if (q.img) add('lieu', lieu, !q.nom);
     add('src', source);
     e.setAttribute('role', 'note');
@@ -104,10 +125,11 @@ class Boite {
     document.body.append(e);
 
     if (q.img) {
-      const mw = vert && L.tel ? L.w - 140 : L.w;
-      let mh = vert ? L.h : L.h - (q.nom ? 116 : 58);
+      const cote = Math.round(Math.min(VIGNETTE, L.w * 0.56)), large = Math.min(L.w, cote + 116);
+      const mw = mini ? cote : vert && L.tel ? L.w - 140 : L.w;
+      let mh = mini ? cote : vert ? L.h : L.h - (q.nom ? 116 : 58);
       for (let i = 0; i < 2; i++) {                            // un crédit sur deux lignes : la photo cède la place
-        this.taille(q.img, mw, mh, vert && L.tel ? L.w : 0);
+        this.taille(q.img, mw, mh, mini ? large : vert && L.tel ? L.w : 0);
         if (this.pose && (q.droite || t.offsetHeight > q.haut * this.ph)) {   // pas la place sur la photo : le texte passe à droite
           this.pose = false;
           e.classList.replace('v', 'd'); e.classList.remove('haut');
@@ -115,7 +137,7 @@ class Boite {
           e.style.width = Math.min(L.w, this.pw + 190) + 'px';
         }
         const trop = e.offsetHeight - L.h;
-        if (trop <= 0 || vert) break;
+        if (trop <= 0 || vert || mini) break;
         mh -= trop;
       }
       this.etapes(q.img);
@@ -131,7 +153,7 @@ class Boite {
   /** La photo entière, la plus grande possible dans mw × mh. */
   taille(im, mw, mh, large) {
     const s = Math.min(mw / im.width, Math.max(40, mh) / im.height);
-    this.pw = Math.round(im.width * s); this.ph = Math.round(im.height * s);
+    this.pw = this.mini ? mw : Math.round(im.width * s); this.ph = this.mini ? mw : Math.round(im.height * s);
     this.d.style.width = this.pw + 'px'; this.d.style.height = this.ph + 'px';
     this.e.style.width = (large || this.pw) + 'px';
   }
@@ -146,6 +168,13 @@ class Boite {
       g.drawImage(src, 0, 0, w, h);
       return c;
     };
+    // Petite : un carré pris dans la photo, là où est l'arc (`cadre`, photos.js).
+    if (this.mini) {
+      const m = Math.min(im.width, im.height), f = this.q.cadre ?? 0.5, c = document.createElement('canvas');
+      c.width = c.height = m;
+      c.getContext('2d').drawImage(im, (im.width - m) * f, (im.height - m) * f, m, m, 0, 0, m, m);
+      im = c;
+    }
     let k = fait(Math.round(this.pw * this.D), Math.round(this.ph * this.D), im);
     this.im = [k];
     for (const z of [...PIXELS].reverse()) this.im.unshift(k = fait(Math.ceil(this.pw / z), Math.ceil(this.ph / z), k));
@@ -161,7 +190,7 @@ class Boite {
 
   /** Le chemin inverse, le texte d'abord ; false quand elle a disparu. */
   baisse(dt) {
-    this.u -= dt * EFFACE;
+    this.u -= dt * EFFACE * (this.tel ? 2 : 1);
     this.n = this.u < this.t0 ? 0 : this.n - dt * r12.frappe * 8;
     if (this.u <= 0) return false;
     this.peint(); this.ecrit();
@@ -247,7 +276,7 @@ export function pasBoite(dt) {
   let q = leg, attend = false;
   if (photo && !(leg && px(leg.v) <= dp)) {
     const la = charge(photo);
-    if (now - poseAt < ATTENTE) attend = true; else if (la) q = photo;
+    if (now - poseAt < (view.W <= 700 ? ATTENTE_TEL : ATTENTE)) attend = true; else if (la) q = photo;
   }
   if (q !== but) { but = q; butAt = now; }
 
@@ -261,7 +290,7 @@ export function pasBoite(dt) {
       measureRail(); repaint();
     }
     if (boite.q === but) return boite.monte(dt) || attend;
-    if (!boite.baisse(dt)) { boite.e.remove(); boite = null; measureRail(); repaint(); }
+    if (!boite.baisse(dt)) { boite.e.remove(); boite = null; grand = false; measureRail(); repaint(); }
     return true;
   }
   if (!but) return attend;

@@ -5,7 +5,7 @@
 //  entrée de `plaque`, comme le Pi : aucune logique ici. L'état se lit dans
 //  les curseurs et cases de RÉGLAGES (cachés hors de /admin), seuls à le tenir.
 //  Ni ZOOM, ni joystick, ni ALLUMAGE. Les flèches restent au piéton (chrome.js).
-//  Sur téléphone (≤ 700 px), deux moitiés, une à la fois.
+//  Sur téléphone (≤ 700 px), une colonne à gauche, sans boîte, sur la carte.
 //  La boîte se déplace, s'aimante à un bord et se replie en bouton vertical ;
 //  rien n'est mémorisé. Dessin : la planche plaque-web-A.
 // =========================================================================
@@ -36,12 +36,6 @@ const CMDS = [
   ['POÈME', 's', 'poeme', 'p-poeme']
 ];
 
-// Téléphone : les deux moitiés, chacune dans son ordre, deux par ligne.
-const MOITIES = [
-  ['meteo', 'arcEnCiel', 'legendes', 'teleportation', 'chance', 'repere', 'temps', 'maison'],
-  ['contrasteTerre', 'couloir', 'contrasteMer', 'couleur', 'irisation', 'interface', 'sensibilite', 'formule', 'icones', 'poeme']
-];
-
 // HORAIRE : trois positions, à 0, 50 et 100 % de la course.
 const POS = ['hier', 'maintenant', 'demain'];
 const horaire = () => 50 * Math.max(0, POS.findIndex(k => byId('t-' + k).checked));
@@ -58,9 +52,7 @@ export function initPlaquette() {
   root.id = 'plaquette';
   root.className = 'cmds';
   root.setAttribute('aria-label', 'Commandes');
-  root.dataset.half = '1';
   root.innerHTML = '<div class="tete"><span class="t">COMMANDES</span><span class="points"></span><span class="r">' +
-    '<button type="button" class="half" aria-label="L’autre moitié des commandes">1/2 ›</button>' +
     '<button type="button" class="pli" aria-label="Replier les commandes">–</button></span></div>' +
     '<div class="cases"></div>' +
     '<button type="button" class="onglet" aria-label="Ouvrir les commandes"><span class="t">COMMANDES</span><span>+</span></button>' +
@@ -77,14 +69,12 @@ export function initPlaquette() {
     clearTimeout(tagTimer);
     tagTimer = setTimeout(() => tag.classList.remove('on'), 1500);
   };
+  let replier = () => {};
   const shows = [];   // une fonction par commande, qui la redessine d'après l'état
 
   for (const [lab, kind, k, id] of CMDS) {
     const box = document.createElement('div');
     box.className = 'case';
-    const m = MOITIES[0].includes(k) ? 0 : 1;
-    box.dataset.half = m + 1;
-    box.style.setProperty('--o', MOITIES[m].indexOf(k));
     const nom = lab.charAt(0) + lab.slice(1).toLowerCase();
     const sg = t => `<span class="sg" aria-hidden="true">${kind === 'p' ? '' : t}</span>`;
     if (k === 'arcEnCiel' || k === 'couloir') box.classList.add('debut');
@@ -107,6 +97,8 @@ export function initPlaquette() {
         plaque[k](!input.checked);
         render();
         show(lab + (input.checked ? ' ON' : ' OFF'));
+        // Téléphone : l'interface et la formule prennent tout l'écran, COMMANDES se range.
+        if (input.checked && (k === 'interface' || k === 'formule')) replier();
       });
       continue;
     }
@@ -151,18 +143,10 @@ export function initPlaquette() {
 
   const render = () => { for (const f of shows) f(); };
 
-  const half = root.querySelector('.half');
-  half.addEventListener('click', () => {
-    const deux = root.dataset.half === '1';
-    root.dataset.half = deux ? '2' : '1';
-    half.textContent = deux ? '‹ 2/2' : '1/2 ›';
-    pose();                                  // la seconde moitié a une ligne de plus
-    annonce();
-  });
-
   document.body.append(root);
   document.documentElement.classList.add('commandes');
-  const { pose, annonce } = place(root);
+  const { pose, annonce, plier, tel } = place(root);
+  replier = () => { if (tel()) plier(true); };
   // L'état peut changer ailleurs (RÉGLAGES de l'admin, touche « i », clic sur
   // la formule) : on redessine après tout geste. Dix-huit dessins, rien.
   for (const ev of ['click', 'input', 'change', 'keydown'])
@@ -176,7 +160,6 @@ export function initPlaquette() {
 
 const BORD = 24;                 // px : lâchée plus près, elle se colle
 const APPUI = 400;               // ms : l'appui long, au doigt
-const MARGE = 8;                 // px : l'écart au bord, sur téléphone
 
 function place(root) {
   const tel = () => innerWidth <= 700;
@@ -193,8 +176,10 @@ function place(root) {
     const plie = root.classList.contains('folded'), st = root.style;
     // Une colonne si l'écran a la hauteur ; sinon deux.
     const c = Math.floor((innerHeight - 86) / CMDS.length);
-    root.classList.toggle('col', !tel() && c >= 23);
-    st.setProperty('--case', Math.min(28, c) + 'px');
+    // Téléphone : toujours une colonne, à gauche ; les rangées prennent la hauteur.
+    const haut = visualViewport?.height ?? innerHeight;
+    root.classList.toggle('col', tel() || c >= 23);
+    st.setProperty('--case', (tel() ? Math.max(22, Math.min(38, Math.floor((haut - 72) / CMDS.length))) : Math.min(28, c)) + 'px');
     root.classList.toggle('d', plie && cote === 'd');
     st.left = st.right = st.top = st.bottom = '';
     if (plie) {
@@ -207,9 +192,9 @@ function place(root) {
     }
     // L'écran de la formule se range à côté d'elle, ou au-dessus sur téléphone.
     const r = root.getBoundingClientRect(), h = document.documentElement.style, mil = r.left + r.width / 2 < innerWidth / 2;
-    h.setProperty('--cmd-g', !tel() && mil ? r.right + 'px' : '0px');
-    h.setProperty('--cmd-d', !tel() && !mil ? innerWidth - r.left + 'px' : '0px');
-    h.setProperty('--cmd-b', tel() && !plie ? innerHeight - r.top + 'px' : '0px');
+    h.setProperty('--cmd-g', mil ? r.right + 'px' : '0px');
+    h.setProperty('--cmd-d', !mil ? innerWidth - r.left + 'px' : '0px');
+    h.setProperty('--cmd-b', '0px');
     root.classList.toggle('bas', innerHeight - r.bottom < 40);
     root.classList.toggle('adroite', !mil);
   }
@@ -219,8 +204,8 @@ function place(root) {
   function plier(oui) {
     if (oui) {
       const r = root.getBoundingClientRect();
-      if (!tel()) cote = r.left + r.width / 2 < innerWidth / 2 ? 'g' : 'd';
-    } else if (tel()) xy = null;             // sur téléphone, elle s'ouvre toujours en bas
+      cote = r.left + r.width / 2 < innerWidth / 2 ? 'g' : 'd';
+    } else if (tel()) xy = cote === 'd' ? { x: 0, y: 0, colle: 'd' } : null;   // sur téléphone, toute la hauteur, de son côté
     root.classList.toggle('folded', oui);
     pose(); annonce();
   }
@@ -255,7 +240,7 @@ function place(root) {
     // Aucun mouvement : un simple clic sur le bandeau ne la déplace pas.
     if (!prise.va && Math.hypot(e.clientX - prise.x, e.clientY - prise.y) < 3) return;
     prise.va = true;
-    const x = e.clientX + prise.dx, w = root.offsetWidth, seuil = tel() ? -MARGE : BORD;   // au téléphone elle touche presque les deux bords : il faut la pousser
+    const x = e.clientX + prise.dx, w = root.offsetWidth, seuil = BORD;
     prise.colle = x < seuil ? 'g' : x + w > innerWidth - seuil ? 'd' : null;
     xy = { x, y: e.clientY + prise.dy };
     vert.hidden = !prise.colle; vert.classList.toggle('d', prise.colle === 'd');
@@ -286,5 +271,5 @@ function place(root) {
   if (tel()) root.classList.add('folded');   // à chaque visite : ouverte sur ordinateur, repliée sur téléphone
   pose();
   addEventListener('resize', pose);
-  return { pose, annonce };
+  return { pose, annonce, plier, tel };
 }

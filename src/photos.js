@@ -12,6 +12,7 @@
 //    fichier      dans photos/
 //    haut         photo verticale : l'étiquette en haut, et la part de la hauteur
 //                 libre au-dessus de l'arc ; absent : l'étiquette est en bas
+//    cadre        téléphone, le carré : 0 le début du grand côté, 1 la fin ; absent : le milieu
 //    droite       photo verticale sans place libre : le texte à sa droite
 // =========================================================================
 
@@ -39,7 +40,7 @@ const LISTE = [
   { nom: 'Arc blanc',
     dit: 'Le brouillard a des gouttes trop petites pour séparer les couleurs.',
     lieu: 'détroit de Hinlopen, Svalbard', date: '30 juillet 2015', lon: 22.048, lat: 79.083,
-    auteur: 'Andreas Weith', licence: 'CC BY-SA 4.0', fichier: 'blanc.jpg',
+    auteur: 'Andreas Weith', licence: 'CC BY-SA 4.0', fichier: 'blanc.jpg', cadre: 0.75,
     lien: 'https://commons.wikimedia.org/wiki/File:Fog_bow_and_Brocken_spectre_with_glory_at_Hinlopen_strait,_Svalbard.jpg' },
 
   { nom: 'Arc lunaire',
@@ -57,7 +58,7 @@ const LISTE = [
   { nom: 'Arc entier',
     dit: "Un arc-en-ciel est un cercle. D'habitude, le sol en cache le bas.",
     lieu: 'Illinois, États-Unis', date: '29 juillet 2012', lon: -89.057, lat: 41.88,
-    auteur: 'Steve Kaufman', licence: 'CC BY-SA 3.0', fichier: 'entier.jpg', haut: 0.24,
+    auteur: 'Steve Kaufman', licence: 'CC BY-SA 3.0', fichier: 'entier.jpg', cadre: 0.15, haut: 0.24,
     lien: 'https://commons.wikimedia.org/wiki/File:Circular_rainbow.jpg' },
 
   { lieu: 'Belfort, France', date: '3 août 2014', lon: 6.847, lat: 47.652,
@@ -69,7 +70,7 @@ const LISTE = [
     lien: 'https://commons.wikimedia.org/wiki/File:Arc-en-Ciel_-_Pyrénées10.jpg' },
 
   { lieu: 'Kilimandjaro, Tanzanie', date: '29 décembre 2016', lon: 37.329, lat: -3.095,
-    auteur: 'KpokeJlJla', licence: 'CC BY-SA 4.0', fichier: 'kilimandjaro.jpg',
+    auteur: 'KpokeJlJla', licence: 'CC BY-SA 4.0', fichier: 'kilimandjaro.jpg', cadre: 1,
     lien: 'https://commons.wikimedia.org/wiki/File:Rainbow_and_Barranco_wall,_Barranco_camp,_Kilimanjaro_region,_Tanzania.jpg' },
 
   { lieu: 'Lac Rara, Népal', date: '7 septembre 2017', lon: 82.09, lat: 29.53,
@@ -85,11 +86,11 @@ const LISTE = [
     lien: 'https://commons.wikimedia.org/wiki/File:Vanuatu_(5780707771).jpg' },
 
   { lieu: 'Bariloche, Argentine', date: '16 février 2017', lon: -71.522, lat: -41.072,
-    auteur: 'Thomas Woodtli', licence: 'CC BY-SA 2.0', fichier: 'bariloche.jpg',
+    auteur: 'Thomas Woodtli', licence: 'CC BY-SA 2.0', fichier: 'bariloche.jpg', cadre: 1,
     lien: 'https://commons.wikimedia.org/wiki/File:Rainbow_in_Bariloche.jpg' },
 
   { lieu: 'Iquitos, Pérou', date: '27 février 2025', lon: -73.25, lat: -3.75,
-    auteur: 'Xlanu', licence: 'CC BY-SA 4.0', fichier: 'iquitos.jpg',
+    auteur: 'Xlanu', licence: 'CC BY-SA 4.0', fichier: 'iquitos.jpg', cadre: 1,
     lien: 'https://commons.wikimedia.org/wiki/File:Estacion_de_lluvias,_Iquitos.jpg' },
 
   { lieu: 'San José, Californie, États-Unis', date: '11 mai 2020', lon: -121.845, lat: 37.256,
