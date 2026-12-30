@@ -6,13 +6,13 @@
 //  Axe du temps logarithmique : la dernière minute prend la moitié.
 // =========================================================================
 
-import { dateAt, driftAt, driftChanceAt, elapsedHours, slotAt } from './view.js';
-import { solar, sunElev, sunGate, spillAt, meteoAt, chanceAt, legendAt } from './sky.js';
+import { dateAt, elapsedHours, heureAt } from './view.js';
+import { solar, sunElev } from './sky.js';
+import { partsAt } from './carres.js';
 
 /** La profondeur de champ, en heures simulées. */
 export const AGE_MAX = 24;
 
-/** Deux bruits fractals par point : c'est le coût du tour. */
 const NPAST = 320;
 
 /** Âge (h) en deçà duquel on ne comprime plus : 36 s. */
@@ -28,31 +28,12 @@ export const posOf = age => 1 - Math.log1p(Math.max(0, age) / TAU) / LNSPAN;
  *
  *    t     heure simulée absolue
  *    h     hauteur du soleil, en degrés
- *    gate  la porte, de 0 à ~0,80
- *    spill fuite de la porte, AVANT pondération
- *    m l c les trois croyances, de 0 à 1, NON pondérées
+ *    m l c les trois propositions du carré, de 0 à 1, NON pondérées
  *
- *  Les poids s'appliquent au tracé : bouger un curseur repondère toute
- *  l'histoire sans recalcul. La flaque vaut 1 au réticule : le passé se
- *  lit à chance pleine.
+ *  Les boutons s'appliquent au tracé. Elles avancent d'heure en heure, comme
+ *  la carte ; la hauteur du soleil, elle, est celle de l'instant.
  */
 export const past = [];
-
-/** Le ciel en un point, à une heure simulée quelconque. */
-function skyAt(lon, lat, h, leg) {
-  const sun = solar(dateAt(h));
-  const e = sunElev(lon, lat, sun);
-  return {
-    t: h,
-    h: e,
-    gate: sunGate(e),
-    spill: spillAt(e),
-    // Chaque échantillon prend la météo de SON heure, pas celle d'à présent.
-    m: meteoAt(lon, lat, sun, driftAt(h), slotAt(h)),
-    l: leg,
-    c: chanceAt(lon, lat, driftChanceAt(h))
-  };
-}
 
 /**
  * Refait les vingt-quatre dernières heures en (lon, lat). Points espacés
@@ -60,12 +41,15 @@ function skyAt(lon, lat, h, leg) {
  */
 export function recall(lon, lat) {
   const now = elapsedHours();
-  // La légende ne dépend pas de l'heure : une fois suffit.
-  const leg = legendAt(lon, lat);
+  const hours = new Map();             // une seule fois par heure de la carte
+  const at = h => {
+    const k = heureAt(h);
+    if (!hours.has(k)) hours.set(k, partsAt(lon, lat, k));
+    past.push({ t: h, h: sunElev(lon, lat, solar(dateAt(h))), ...hours.get(k) });
+  };
 
   past.length = 0;
-  for (let i = NPAST; i >= 1; i--)
-    past.push(skyAt(lon, lat, now - TAU * Math.expm1(LNSPAN * (i / NPAST)), leg));
-  past.push(skyAt(lon, lat, now, leg));
+  for (let i = NPAST; i >= 1; i--) at(now - TAU * Math.expm1(LNSPAN * (i / NPAST)));
+  at(now);
   return past;
 }

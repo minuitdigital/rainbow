@@ -3,13 +3,10 @@
 //
 //  Le geste seul : glissé, molette, touches, feuille d'explication, veille.
 //  Rien ne s'affiche ici (voir panel.js). Rotation libre de la sphère :
-//  le point saisi reste sous le doigt, le nord ne reste pas en haut.
+//  le point saisi reste sous le doigt, le nord reste en haut.
 // =========================================================================
 
-import { between } from './projection.js';
-import {
-  view, ZMAX, geoAt, relDir, anchorTo, nudge, recentre, setZoomTarget, turnFrom
-} from './view.js';
+import { view, scale, centre, geoAt, anchorTo, nudge, recentre, setZoomTarget } from './view.js';
 
 const el = id => document.getElementById(id);
 
@@ -44,10 +41,11 @@ export function bind(canvas, invalidate) {
       };
       drag = null;
     } else {
-      const p = relDir(e.clientX, e.clientY);
-      drag = { R0: view.R.slice(), p0: p, pPrev: p, t: performance.now() };
+      // `trop` : ce que la butée d'un pôle a retenu, rendu au retour du doigt.
+      drag = { x: e.clientX, y: e.clientY, t: performance.now(), trop: 0, lat: (geoAt(e.clientX, e.clientY) ?? centre())[1] };
       view.dragging = true;
-      view.spin.rate = 0;
+      view.anchor = null;
+      view.spin.x = view.spin.y = 0;
       canvas.classList.add('dragging');
     }
   });
@@ -59,39 +57,31 @@ export function bind(canvas, invalidate) {
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      view.zoom = view.zoomTarget =
-        Math.max(1, Math.min(ZMAX, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)));
+      setZoomTarget(pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+      view.zoom = view.zoomTarget;
       if (pinch.geo) anchorTo(pinch.geo[0], pinch.geo[1], mx, my);
       invalidate();
       return;
     }
-    if (!drag || !drag.p0) return;
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    const avant = view.cy;
+    nudge(dx, dy + drag.trop, drag.lat);
+    drag.trop += dy - (view.cy - avant) * scale();
 
-    const pNow = relDir(e.clientX, e.clientY);
-    if (!pNow) return;
-    turnFrom(drag.R0, between(pNow, drag.p0));
-
-    // Vitesse angulaire du dernier fragment de geste, pour l'élan.
-    const now = performance.now();
-    const dt = Math.max(8, now - drag.t) / 1000;
-    const inc = between(pNow, drag.pPrev);
-    if (inc) {
-      const ax = [inc[5] - inc[7], inc[6] - inc[2], inc[1] - inc[3]];
-      const s = Math.hypot(...ax) / 2, c = (inc[0] + inc[4] + inc[8] - 1) / 2;
-      if (s > 1e-7) {
-        view.spin.axis = ax.map(v => v / (2 * s));
-        view.spin.rate = view.spin.rate * 0.55 + (Math.atan2(s, c) / dt) * 0.45;
-      }
-    }
-    drag.pPrev = pNow;
-    drag.t = now;
+    // La vitesse du dernier fragment de geste, pour l'élan.
+    const now = performance.now(), dt = Math.max(8, now - drag.t) / 1000;
+    view.spin.x = view.spin.x * 0.55 + dx / dt * 0.45;
+    view.spin.y = view.spin.y * 0.55 + dy / dt * 0.45;
+    drag.x = e.clientX; drag.y = e.clientY; drag.t = now;
     invalidate();
   });
 
   const release = e => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
-    if (pointers.size === 0 && drag) {
+    if (pointers.size === 0) {
+      if (!drag || performance.now() - drag.t > 90) view.spin.x = view.spin.y = 0;   // le doigt s'était arrêté
       drag = null;
       view.dragging = false;
       canvas.classList.remove('dragging');

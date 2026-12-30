@@ -1,5 +1,5 @@
 # ATTENTION — data/ N'EST PAS ignoré, et ne doit jamais le redevenir :
-# c'est le site (field.png, earth.jpg, coast.js…). L'ignorer donne une
+# c'est le site (field.png, earth.jpg, cotes.bin…). L'ignorer donne une
 # page blanche en ligne, sans message. Les sources lourdes vivent dans build/.
 #
 # Seule exception : data/weather.png, refait chaque jour par le robot et
@@ -8,6 +8,10 @@
 
 data/weather.png
 data/weather.json
+
+# Les notes du robot (build/make_notes.py) : même raison, 5 Mo par passage.
+data/heures/
+data/heures.json
 
 etopo.tif
 etopo1.jpg

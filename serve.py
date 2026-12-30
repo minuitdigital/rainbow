@@ -51,6 +51,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 64    # 5 par défaut : la page demande plus de fichiers que ça d'un coup
 
 
 if __name__ == '__main__':

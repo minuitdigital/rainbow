@@ -1,23 +1,28 @@
 // =========================================================================
-//  LE PANNEAU — estimateur, algorithme, légendes, réglages ; admin par /admin.
+//  LE PANNEAU — estimateur, la carte, héliodon, les données. Algorithme,
+//  légendes, réglages et admin par /admin.
 //  Tout ce qu'il affiche décrit LE RÉTICULE, le centre de l'écran.
 //  Chaque commande de la plaque a une seule entrée : l'objet `plaque`, que
 //  la page et le Raspberry Pi appellent. Ne calcule rien du ciel : lit
 //  `history.past` et le pose à l'écran.
 // =========================================================================
 
-import { view, beliefWeights, faceNorth, centre, centreVec, sx, sy,
-         simDate, drift, driftChance,
-         beat, beatIdle, pixelCount, loadState, ZMAX, setZoomTarget, r12 } from './view.js';
-import { GAIN, SUN_MAX, SPILL_DEG, openFor, nearestLegend,
-         LEGEND_POINTS, solar } from './sky.js';
-import { flatten, matT, geoVec } from './projection.js';
-import { past, recall, posOf, AGE_MAX } from './history.js';
-import { brightest } from './zones.js';
+import { view, faceNorth, centre, sx, sy, simDate,
+         beat, beatIdle, pixelCount, loadState, ZMAX, zmin, setZoomTarget, r12, couloir, wxOn } from './view.js';
+import { ciel, nearestLegend, LEGEND_POINTS, SUN_MAX } from './sky.js';
+import { PHOTOS } from './photos.js';
+import { flatten, matT, geoVec, angDist } from './projection.js';
+import { past, recall, posOf } from './history.js';
+import { plusFort, pluieSimulee, strongest, valueAt, peint, teinte, fondDe } from './carres.js';
 import { evenement, reglage } from './son.js';
-import { weatherReach, weatherInfo } from './weather.js';
+import { enAttente, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
 import { measureRail, ICONS, iconPx, eraseIcon } from './ink.js';
+
+/** ZOOM : à –, la Terre dans une demi-hauteur ; à +, ×32. En progression géométrique. */
+const zoomDe = t => zmin() * Math.pow(ZMAX / zmin(), t);
+/** La position du bouton, de 0 à 100, pour un zoom. */
+export const posZoom = z => 100 * Math.log(z / zmin()) / Math.log(ZMAX / zmin());
 
 const byId = id => document.getElementById(id);
 const root = document.documentElement;
@@ -35,8 +40,8 @@ let remeasure = () => {};
 let profile = () => null;
 
 // ================================================================ LA CROYANCE
-// Trois boutons INDÉPENDANTS : aucun ne pousse les autres, comme les
-// boutons rotatifs de la plaque. `beliefWeights` normalise.
+// Trois boutons INDÉPENDANTS, chacun de 0 à 100, seul : la plus forte des
+// trois propositions gagne (carres.js).
 
 const SHARES = [['w-m', 'm', 'o-m'], ['w-l', 'l', 'o-l'], ['w-c', 'c', 'o-c']];
 
@@ -64,6 +69,9 @@ function showBelief() {
 // niveaux. Un parent replié cache ses enfants sans toucher à leur état.
 const FOLDS = [
   ['pli-est',        'corps-est',        true ],
+  ['pli-carte',      'corps-carte',      true ],
+  ['pli-hel',        'corps-hel',        true ],
+  ['pli-src',        'corps-src',        true ],
   ['pli-croy',       'corps-croy',       true ],
   ['pli-leg',        'corps-leg',        false],
   ['pli-reg',        'corps-reg',        false],
@@ -130,16 +138,32 @@ const KNOBS = {
   's-franges':  { fmt: t => Math.round(t * 360) + '°',
                   apply: t => { view.look.franges = t; repaint(); } },
 
-  // LA SENSIBILITÉ — le seuil, à l'envers : sur –, seul le plus fort se colore
-  // (DECISIONS §13). Sous le seuil, du papier. La course
-  // s'arrête à SEUIL_MAX et non à 1, où plus rien ne s'allumait.
-  's-seuil':    { fmt: t => Math.round(t * 100) + ' %',
-                  apply: t => { view.look.seuil = (1 - t) * SEUIL_MAX; repaint(); } },
+  // LA SENSIBILITÉ resserre la porte (DECISIONS §29) : à +, de 0° à 42° ; à –,
+  // autour de 15°. Les deux bords glissent en ligne droite (`couloir`, view.js).
+  's-sens':     { fmt: t => Math.round(t * 100) + ' %',
+                  apply: t => { view.look.sens = t; repaint(); } },
 
-  // LA FINESSE : un gain sur ce que le zoom révèle ; sans effet au monde
-  // entier. Milieu du rail = usine.
-  's-fine':     { fmt: t => (t <= 0.005 ? 'aplat' : Math.round(t * 200) + ' %'),
-                  apply: t => { view.look.fine = t * 2; repaint(); } },
+  // Le couloir le plus serré, admin : son centre, et de combien il s'en écarte.
+  's-milieu':   { fmt: t => tween(5, 30, t).toFixed(0) + '°',
+                  apply: t => { view.look.milieu = tween(5, 30, t); repaint(); } },
+
+  's-butee':    { fmt: t => '± ' + tween(1, 11, t).toFixed(1) + '°',
+                  apply: t => { view.look.butee = tween(1, 11, t); repaint(); } },
+
+  // Le seuil de couleur, admin : sous ce chiffre, du papier. 0 = tout se voit.
+  's-seuil-c':  { fmt: t => Math.round(t * 100) + ' %',
+                  apply: t => { view.look.seuil = t; repaint(); } },
+
+  // Le trait du 90, provisoire : la note météo qui vaut 90 (ALGORITHME §13).
+  's-trait90':  { fmt: t => tween(0.01, 1.01, t).toFixed(2).replace('.', ','),
+                  apply: t => { view.look.trait90 = tween(0.01, 1.01, t); repaint(); } },
+
+  // LÉGENDES : où s'éteint la tache d'un lieu. CHANCE : le nombre des carrés.
+  's-portee':   { fmt: t => tween(0.5, 5.5, t).toFixed(1).replace('.', ',') + '°',
+                  apply: t => { view.look.portee = tween(0.5, 5.5, t); repaint(); } },
+
+  's-hasard':   { fmt: t => tween(0, 0.01, t).toFixed(4).replace('.', ','),
+                  apply: t => { view.look.hasard = tween(0, 0.01, t); repaint(); } },
 
   // LE COULOIR : écart des points et épaisseur du trait, indépendants.
   // Chiffres valables au monde entier ; de près l'écart s'allonge (uPorte).
@@ -164,28 +188,20 @@ const KNOBS = {
   's-icon':     { fmt: t => Math.round(t * 100) + ' %',
                   apply: t => { view.look.icon = tween(9, 28, t); repaint(); } },
 
-  // ZOOM : de la carte entière (×1) à ×32, en progression géométrique.
-  's-zoom':     { fmt: t => '×' + Math.pow(ZMAX, t).toFixed(1),
-                  apply: t => { view.anchor = null; setZoomTarget(Math.pow(ZMAX, t)); repaint(); } },
+  's-zoom':     { fmt: t => '×' + zoomDe(t).toFixed(1),
+                  apply: t => { view.anchor = null; setZoomTarget(zoomDe(t)); repaint(); } },
 
   // LE POINT DU RÉTICULE. Zéro : à l'encre (usine). Au-delà, une teinte
   // franche, pour rester visible par-dessus une tache irisée.
   's-point':    { fmt: t => (t <= 0.02 ? 'encre' : Math.round(t * 360) + '°'),
                   apply: t => { view.look.dot = t; repaint(); } },
 
-  // LA VITESSE, en dev seulement : cinq décades. En météo elle s'éteint
+  // LA VITESSE, en dev seulement : cinq décades. En météo elle se cache
   // et c'est Temps qui dit quand.
   's-time':     { fmt: t => (t <= 0 ? 'figé'
                              : '×' + Math.round(Math.pow(10, t * 5)).toLocaleString('fr-FR')),
                   apply: t => { view.speed = t <= 0 ? 0 : Math.pow(10, t * 5); repaint(); } }
 };
-
-/**
- * Haut de la course de Sensibilité : ~99e centile de la présence du globe
- * (mesuré en dev). À 100 %, il reste le centième le plus fort. À revoir
- * devant la vraie météo.
- */
-const SEUIL_MAX = 0.7;
 
 // COULEUR. ON, la tache irisée ; OFF, plus de tache (la carte dessous) et le son se tait.
 function showCouleur() {
@@ -202,7 +218,7 @@ function showCouleur() {
   saveKnobs();
 }
 
-// LE COULOIR. Deux pointillés, soleil à 0° et à 42° : la fenêtre rendue
+// LE COULOIR. Deux pointillés aux bords du couloir (SENSIBILITÉ) : la fenêtre rendue
 // visible. Une région éteinte entre eux manque de pluie ; dehors, d'heure.
 // Éteint par défaut.
 function showPorte() {
@@ -229,8 +245,8 @@ function showRig() {
 
 // ================================================================ L'HORLOGE
 // L'heure et la pluie vont ensemble : dev (temps inventé, pluie simulée)
-// ou météo (temps réel, vraie prévision). `clockWanted` est le choix
-// mémorisé ; la page reste en dev tant que data/weather.png n'est pas là.
+// ou météo (temps réel, vraie prévision). La page part toujours en météo, sans
+// se souvenir de dev ; elle y reste seulement tant que data/heures.json manque.
 
 let clockWanted = 'meteo';
 
@@ -241,7 +257,7 @@ function showClock() {
   remeasure();
 }
 
-/** Appelé par main.js quand la grille météo est versée. */
+/** Appelé par main.js quand le relevé est là. */
 export function weatherArrived() {
   byId('clk-meteo').disabled = false;
   byId('l-meteo').classList.remove('off');
@@ -263,8 +279,7 @@ function showTemps() {
     byId('t-' + k).disabled = !met;
     byId('l-' + k).classList.toggle('off', !met);
   }
-  byId('s-time').disabled = met;
-  byId('l-time').classList.toggle('off', met);
+  byId('s-time').closest('.dial').hidden = met;        // Vitesse : l'horloge dev seulement
   repaint();
   saveKnobs();
 }
@@ -304,11 +319,10 @@ function showBeat() {
 /** Les fichiers qui portent le monde, et le nom qu'on leur donne ici. */
 const DATA_FILES = [
   ['data/field.png',   'relief'],
-  ['data/coast.js',    'côtes'],
+  ['data/cotes.bin',   'côtes'],
   ['data/cities.js',   'villes'],
   ['data/terrain.js',  'terrain'],
-  ['data/mask.png',    'masque'],
-  ['data/weather.png', 'météo']
+  ['data/heures.json',  'météo']
 ];
 
 const ko = o => o >= 1048576 ? (o / 1048576).toFixed(1) + ' Mo'
@@ -383,13 +397,14 @@ function showData() {
   rows.push(dataRow('—', '', 'rule'));
 
   if (w.grid) {
-    const fin = w.grid.t0 + (w.grid.nt - 1) * w.grid.stepMs;
-    const reste = (fin - now) / 3600000;
-    rows.push(dataRow('relevé', HH(w.grid.t0) + ' UTC', 'deep'));
-    rows.push(dataRow('couvre', `${w.grid.nt} pas · ` +
-      (reste >= 0 ? `+${Math.round(reste)} h devant` : 'DÉPASSÉ'),
+    const { made, k0, k1 } = w.grid, reste = k1 - now / 3600000;
+    rows.push(dataRow('relevé', HH(Date.parse(made)) + ' UTC', 'deep'));
+    rows.push(dataRow('couvre', `${k1 - k0 + 1} pas · ` +
+      (reste >= 0 ? `+${Math.floor(reste)} h devant` : 'DÉPASSÉ'),
       reste >= 0 ? 'deep' : 'bad'));
-    rows.push(dataRow('maille', `${w.grid.nx}×${w.grid.ny}`, 'deep'));
+    rows.push(dataRow('maille', '2880×1440', 'deep'));
+    if (w.trouble) rows.push(dataRow('dernier échec', w.trouble, 'bad'));
+    if (pluieSimulee()) rows.push(dataRow('la pluie est', 'simulée', 'bad'));
   } else {
     rows.push(dataRow('relevé', w.trouble || 'en attente',
                       w.trouble ? 'bad' : 'deep'));
@@ -435,11 +450,10 @@ const NOTES = {
     nom: 'shader',
     quoi: 'Le temps que la carte graphique passe à peindre la carte, mesuré '
         + 'par le pilote lui-même et non à la montre. C’est du MATÉRIEL pur : '
-        + 'la projection inversée, le bruit, les aplats, l’irisation — tout ce '
+        + 'la projection inversée, les aplats, le couloir — tout ce '
         + 'qui est calculé pixel par pixel.',
     pourquoi: 'Il monte avec le nombre de pixels (voir « pixels » plus bas), '
-        + 'avec « trous » et « finesse » au zoom profond, et avec le nombre de '
-        + 'hauts lieux. Pour le faire baisser d’un coup : passer la machine sur '
+        + 'pas avec la météo : la tache a son calque à elle (« carte »). Pour le faire baisser d’un coup : passer la machine sur '
         + '« mini ». Un tiret veut dire que le navigateur refuse l’extension de '
         + 'mesure — pas que c’est gratuit.'
   },
@@ -450,24 +464,24 @@ const NOTES = {
         + 'retrait juste en dessous.',
     pourquoi: 'Il ne dépend presque pas de la taille de la fenêtre — un écran '
         + 'deux fois plus grand ne le change pas — mais du nombre de POINTS à '
-        + 'parcourir : sommets des côtes, villes, échantillons d’histoire. '
+        + 'parcourir : carrés, villes, échantillons d’histoire. '
         + 'Si ce chiffre dépasse celui du shader, c’est le JavaScript qu’il '
         + 'faut alléger, pas la carte.'
   },
   map: {
     nom: 'carte',
-    quoi: 'L’envoi des réglages au processeur graphique : une vingtaine de '
-        + 'nombres, et l’ordre de dessiner un triangle.',
-    pourquoi: 'Ce chiffre est toujours minuscule, et c’est normal — il ne dit '
-        + 'RIEN du coût de la carte. L’ordre de dessiner rend la main avant que '
-        + 'le shader ait commencé son travail ; ce travail est sur la ligne '
-        + '« shader ». Ne cherche pas à optimiser ici.'
+    quoi: 'Les pixels de la tache, dessinés un à un dans leur calque, et l’envoi '
+        + 'des réglages au processeur graphique.',
+    pourquoi: 'Il monte avec le nombre de pixels de la tache à l’écran. Il ne dit '
+        + 'rien du coût du fond : l’ordre de dessiner rend la main avant que '
+        + 'le shader ait commencé son travail, qui est sur la ligne '
+        + '« shader ».'
   },
   ink: {
     nom: 'encre',
     quoi: 'Le calque en deux dimensions posé par-dessus la carte : les traits '
-        + 'de côte, les villes, les étiquettes d’arc, les hauts lieux et le '
-        + 'piéton du réticule.',
+        + 'de côte, les villes, les étiquettes d’arc, les lieux de croyance et '
+        + 'le piéton du réticule.',
     pourquoi: 'C’est le poste le plus lourd du logiciel au monde entier, parce '
         + 'qu’il reparcourt les sommets des côtes à chaque image. Il BAISSE '
         + 'quand on zoome : moins de côtes tiennent à l’écran. Si tu vois un '
@@ -476,31 +490,24 @@ const NOTES = {
   },
   panel: {
     nom: 'panneau',
-    quoi: 'Les deux graphes, et les vingt-quatre heures passées sous le '
+    quoi: 'L’héliodon, le graphe, et les vingt-quatre heures passées sous le '
         + 'réticule — recalculées à chaque fois, jamais mémorisées.',
     pourquoi: 'Il ne dépend ni du zoom ni de la taille de l’écran, seulement '
         + 'du nombre de points d’histoire et de la fréquence à laquelle on les '
-        + 'refait. Replier le registre ESTIMATEUR le met à zéro : les graphes '
-        + 'ne se dessinent plus.'
+        + 'refait. Replier le registre ALGORITHME le met presque à zéro : le '
+        + 'graphe ne se dessine plus.'
   },
   formule: {
     nom: 'la formule de la présence',
-    quoi: 'La présence est le chiffre que la carte peint — 0 à 1. Voici '
+    quoi: 'La présence est le chiffre que la carte peint, de 1 à 100. Voici '
         + 'd’où il vient.',
-    pre: 'Arc-en-ciel = soleil × (météo + légende)\n'
-       + '            + chance × ici × max(soleil, fuite)',
+    pre: 'Arc-en-ciel = soleil × le plus fort de (météo, légende, chance)',
     defs: [
-      ['Arc-en-ciel', 'la présence, ce que la carte colore, de 0 à 1'],
-      ['soleil',   'ouvert de 0° à 42°'],
-      ['météo',    'pluie du voisinage × trouée'],
-      ['légende',  'le haut lieu le plus proche'],
-      ['chance',   'un bruit lent, seuillé en poches'],
-      ['ici',      'la flaque : décroît en s’éloignant du piéton'],
-      ['fuite',    'ce que la porte laisse passer la nuit']
-    ],
-    pourquoi: 'Les boutons MÉTÉO, LÉGENDES et CHANCE règlent combien compte '
-            + 'chaque mot. Vers –, le mot compte moins ; vers +, il compte plus. '
-            + 'CHANCE règle aussi la fuite.'
+      ['soleil',   'entre l’horizon et 42°'],
+      ['météo',    'pluie et rayon de soleil'],
+      ['légende',  'lieu de croyance'],
+      ['chance',   'hasard']
+    ]
   },
 
   px: {
@@ -517,10 +524,9 @@ const NOTES = {
     nom: 'la machine',
     quoi: 'De quel calculateur la page dispose. « laptop » pour l’écran '
         + 'd’atelier, « mini » pour le Raspberry Pi du tableau.',
-    pourquoi: 'Trois choses changent, et ce sont les trois qui comptent : les '
+    pourquoi: 'Deux choses changent, et ce sont les deux qui comptent : les '
         + 'pixels réels passent de deux à un par pixel de page (quatre fois '
-        + 'moins de travail pour le shader), le balayage des zones s’élargit de '
-        + '30 à 44 pixels (moitié moins d’appels), et l’intervalle entre deux '
+        + 'moins de travail pour le shader), et l’intervalle entre deux '
         + 'balayages passe de 200 à 320 millisecondes. Le choix est mémorisé.'
   },
   clock: {
@@ -532,7 +538,7 @@ const NOTES = {
     pourquoi: 'Les deux vont ensemble : un temps inventé ne peut pas aller '
         + 'chercher une prévision, et une vraie prévision ne se laisse pas '
         + 'accélérer dix mille fois. « météo » restera éteint tant que le '
-        + 'fichier data/weather.png ne sera pas à côté de la page — une case '
+        + 'fichier data/heures.json ne sera pas à côté de la page — une case '
         + 'qui prétendrait brancher des données absentes mentirait.'
   }
 };
@@ -589,14 +595,12 @@ const STORE_KEY = 'estimateur.reglages.3';
 // publique repart à chaque visite des défauts du code (DECISIONS §14).
 const KEEP = ['pi', 'admin'].some(k => new URLSearchParams(location.search).has(k));
 
-// PIXEL et PALETTE : les cases de l'admin, et seules valeurs admises.
-const PIX = [1, 3, 4, 6, 8, 12];
 // Le Pi (« ?pi ») reçoit une fois les réglages légers (REPRISE §4) ; ensuite
 // l'admin les change librement. Le drapeau survit aux enregistrements.
-const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, pix: 3, coasts: 'aucune' };
+const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, coasts: 'gpu' };
 let piDone = false;
 const PAL = [0, 6, 8, 12];
-const COASTS = ['aucune', 'encre', 'shader'];
+const COASTS = ['gpu', 'aucune'];
 
 function saveKnobs() {
   if (!KEEP) return;
@@ -605,9 +609,9 @@ function saveKnobs() {
                 porte: byId('s-porte').checked,
                 iface: byId('p-interface').checked, poeme: byId('p-poeme').checked,
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
-                rig: view.rig, clock: clockWanted, plis: folded,
+                rig: view.rig, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pix: view.pix, pal: view.pal, coasts: view.coasts, pi: piDone, sens: 1 };
+                pal: view.pal, coasts: view.coasts, pi: piDone, sens: 5 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -623,13 +627,17 @@ function loadKnobs() {
     piDone = true;
   }
   if (!o) return;
-  // Sensibilité inversée le 1/12 : la valeur gardée d'avant (sans « sens ») disait l'inverse.
-  if (!o.sens) delete o['s-seuil'];
+  // Avant les carrés (« sens » : 1), les trois croyances étaient des parts d'une somme.
+  if (!(o.sens >= 2)) delete o.belief;
+  // CHANCE est passée de 0,0044 à 0,0053 (« sens » : 4).
+  if (!(o.sens >= 4)) delete o['s-hasard'];
+  // Carrés de 14 km (« sens » : 5) : le trait du 90 à 0,78, IRISATION à 50, le trait de côte.
+  if (!(o.sens >= 5)) for (const k of ['s-trait90', 's-franges', 'coasts']) delete o[k];
   // Sur le tableau, la plaque fait foi : ses commandes arrivent du service
   // (js0, GPIO) dès la connexion. On ne garde que l'admin (DECISIONS §14).
   if (new URLSearchParams(location.search).has('pi'))
     for (const k of ['belief', 'couleur', 'porte', 'iface', 'poeme', 'temps',
-                     's-terres', 's-mer', 's-franges', 's-seuil', 's-icon', 's-zoom']) delete o[k];
+                     's-terres', 's-mer', 's-franges', 's-sens', 's-icon', 's-zoom']) delete o[k];
   for (const id of Object.keys(KNOBS))
     if (typeof o[id] === 'number') byId(id).value = bound(o[id], 0, 100);
   if (o.belief && typeof o.belief.m === 'number') Object.assign(view.belief, o.belief);
@@ -639,13 +647,10 @@ function loadKnobs() {
   byId('p-poeme').checked = !!o.poeme;
   if (o.temps in TEMPS) byId('t-' + o.temps).checked = true;
   byId(o.rig === 'mini' ? 'rig-mini' : 'rig-laptop').checked = true;
-  // L'horloge voulue seulement : « météo » se coche dans weatherArrived.
-  clockWanted = o.clock === 'dev' ? 'dev' : 'meteo';
   if (o.cut) for (const k of Object.keys(view.cut))
     if (typeof o.cut[k] === 'boolean') view.cut[k] = o.cut[k];
   if ([0.8, 0.85, 0.9, 0.95, 1].includes(o.gls)) view.gls = o.gls;
   if ([0.3, 0.45, 0.6, 1].includes(o.glsMove)) view.glsMove = o.glsMove;
-  if (PIX.includes(o.pix)) view.pix = o.pix;
   if (PAL.includes(o.pal)) view.pal = o.pal;
   if (COASTS.includes(o.coasts)) view.coasts = o.coasts;
   if (o.plis) for (const [, bodyId] of FOLDS)
@@ -716,125 +721,92 @@ function nowTag(g, w, y, text) {
 }
 
 // ------------------------------------------------------------- l'héliodon
-// Axe linéaire recadré sur la courbe, la fenêtre 0–42° toujours dans le
-// champ. Hors fenêtre : pointillé léger.
+// Le dessin est dans index.html ; ici, la hauteur du soleil et les mots
+// (TEXTES §1) : des durées, jamais des heures.
 
-function drawHeliodon() {
-  const fitted = fitPlot(byId('p-sun'));
-  if (!fitted || !past.length) return;
-  const { g, w, h } = fitted;
+const enHeures = m => {
+  m = Math.max(1, Math.round(m));
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + HHMM(m % 60) : '');
+};
 
-  const plotW = w - 30, TOP = 4, BOT = h - 11;     // 11 px pour l'axe du temps
+const encore = min => (min == null ? '' : ', encore ' + enHeures(min));
 
-  // Borné à −18°/60° : suivre la nuit profonde écraserait la fenêtre.
-  // Au-delà, la courbe sort du cadre.
-  let lo = 0, hi = SUN_MAX;
-  for (const s of past) { if (s.h < lo) lo = s.h; if (s.h > hi) hi = s.h; }
-  const pad = Math.max(3, (hi - lo) * 0.07);
-  lo = Math.max(lo - pad, -18);
-  hi = Math.min(hi + pad, 60);
-  const yOf = d => BOT - (d - lo) / (hi - lo) * (BOT - TOP);
+/** [à gauche, à droite], d'après `ciel` (sky.js). */
+export function motsDuCiel({ h, quand, min }) {
+  if (quand === 'couche') return ['SOLEIL COUCHÉ', min == null ? 'ne se lève pas aujourd’hui' : 'se lève dans ' + enHeures(min)];
+  return ['SOLEIL À ' + Math.round(h) + '°',
+          quand === 'haut' ? 'trop haut' + encore(min) : quand === 'bas' ? 'trop bas' + encore(min)
+          : 'arc possible' + (min == null ? ', tout le jour' : encore(min))];
+}
 
-  const y0 = yOf(0), y42 = yOf(SUN_MAX);
+/** La porte en jaune ; dedans, le couloir que règle SENSIBILITÉ, en orange. */
+let ditCouloir = '';
+function showCouloir() {
+  const [lo, hi] = couloir();
+  if (lo + ',' + hi === ditCouloir) return;
+  ditCouloir = lo + ',' + hi;
+  const bord = a => `${(120 - 100 * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(148 - 100 * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+  const part = (a, b, c) => `<path d="M120 148L${bord(a)}A100 100 0 0 1 ${bord(b)}Z" fill="${c}"/>`;
+  byId('hel-porte').innerHTML = part(0, SUN_MAX, '#ffe27a') + part(lo, hi, '#ff9f1c');
+}
 
-  // CE QUE LA PORTE LAISSE FUIR : deux bandes autour de la fenêtre, selon
-  // la chance. Sans elles, une présence hors fenêtre passerait pour un bug.
-  const wc = beliefWeights().c;
-  if (wc > 0.02) {
-    // Bornées au cadre, sinon elles débordent sous l'axe (tropiques).
-    const yb = v => bound(yOf(v), TOP, BOT);
-    g.fillStyle = `rgba(20,22,26,${(0.055 * wc).toFixed(3)})`;
-    g.fillRect(0, yb(SUN_MAX + SPILL_DEG), plotW, y42 - yb(SUN_MAX + SPILL_DEG));
-    g.fillRect(0, y0, plotW, yb(0.4 - SPILL_DEG) - y0);
+let ditSoleil = '';
+function showHeliodon(lon, lat, sun) {
+  showCouloir();
+  const c = ciel(lon, lat, sun, ...couloir()), [gauche, droite] = motsDuCiel(c), cle = gauche + droite + c.h.toFixed(1);
+  if (cle === ditSoleil) return;
+  ditSoleil = cle;
+  byId('h-sun').textContent = gauche.toLowerCase();
+  byId('hel').dataset.ciel = c.quand === 'bas' ? 'haut' : c.quand;     // le même arc barré
+  byId('hel-g').textContent = gauche;
+  byId('hel-d').textContent = droite;
+  // Couché, il se dessine juste sous l'horizon.
+  const a = Math.max(-9, c.h) * Math.PI / 180, x = (120 - 100 * Math.cos(a)).toFixed(1), y = (148 - 100 * Math.sin(a)).toFixed(1);
+  const nuit = c.quand === 'couche';
+  byId('hel-rayon').setAttribute('d', `M${x} ${y}L120 148`);
+  byId('hel-rayon').setAttribute('stroke-dasharray', nuit ? '2 3' : 'none');
+  const s = byId('hel-soleil');
+  s.setAttribute('cx', x); s.setAttribute('cy', y); s.setAttribute('fill', nuit ? '#fff' : '#ffd60a');
+}
+
+// ------------------------------------------------- la carte et les données
+// Les mots : TEXTES §1. Rien n'est réécrit tant que rien ne change.
+
+const dits = {};
+const dire = (id, t) => { if (dits[id] !== t) { dits[id] = t; byId(id).textContent = t; } };
+
+const MOIS = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/** De quand date la prévision, à l'heure d'ici ; ou l'aveu que la pluie n'est pas vraie. */
+function releve() {
+  const { grid } = weatherInfo(), simule = 'la pluie est simulée';
+  if (!grid) return enAttente() ? '—' : simule;
+  const d = new Date(grid.made), date = `${d.getDate()} ${MOIS[d.getMonth()]}, ${d.getHours()} h`;
+  if (!pluieSimulee()) return date;
+  // Épuisé : l'heure réelle a dépassé la dernière du relevé (DECISIONS §37).
+  const epuise = Date.now() > grid.k1 * 3600000;
+  return (epuise ? `aucun depuis ${Math.floor((Date.now() - d) / 86400000)} jours` : date) + ' · ' + simule;
+}
+
+/** L'échelle de LA CARTE : dix couleurs, qui suivent IRISATION. */
+let ditEchelle = '';
+function showEchelle() {
+  const h = Array.from({ length: 10 }, (_, i) =>
+    `<i style="background:rgb(${teinte(i / 10 + 0.05).map(a => Math.round(a * 255)).join(' ')})"></i>`).join('');
+  if (h !== ditEchelle) {
+    byId('echelle').innerHTML = ditEchelle = h;
+    document.querySelector('#box-carte dl.etiq b').style.background = fondDe(0.71);
   }
-
-  g.fillStyle = 'rgba(255,90,78,0.22)';           // la porte, en rouge pâle : le soleil
-  g.fillRect(0, y42, plotW, y0 - y42);
-
-  for (const age of [24, 6, 1]) {
-    const x = plotW * posOf(age);
-    if (x > 8 && x < plotW - 8) dashAcross(g, x, TOP, x, BOT, 'rgba(20,22,26,0.07)');
-  }
-
-  const now = past[past.length - 1].t;
-  const X = s => plotW * posOf(now - s.t);
-  const inBand = s => s.h > 0.4 && s.h < SUN_MAX;
-
-  g.save();
-  g.setLineDash([1, 4]);
-  g.strokeStyle = 'rgba(20,22,26,0.24)';
-  g.lineWidth = 1;
-  g.beginPath();
-  past.forEach((s, i) => { const x = X(s), y = yOf(s.h); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-  g.stroke();
-  g.restore();
-
-  // dans la fenêtre : plein, rempli jusqu'à l'horizon
-  g.save();
-  g.beginPath(); g.rect(0, y42, plotW, y0 - y42); g.clip();
-  let open = false;
-  g.beginPath();
-  for (const s of past) {
-    if (inBand(s)) {
-      const x = X(s), y = yOf(s.h);
-      if (!open) { g.moveTo(x, y0); g.lineTo(x, y); open = true; } else g.lineTo(x, y);
-    } else if (open) { g.lineTo(X(s), y0); open = false; }
-  }
-  if (open) g.lineTo(X(past[past.length - 1]), y0);
-  g.fillStyle = 'rgba(20,22,26,0.17)';
-  g.fill();
-  g.restore();
-
-  open = false;
-  g.beginPath();
-  for (const s of past) {
-    if (inBand(s)) {
-      const x = X(s), y = yOf(s.h);
-      open ? g.lineTo(x, y) : (g.moveTo(x, y), open = true);
-    } else open = false;
-  }
-  g.strokeStyle = cssOf('--ink');
-  g.lineWidth = 1.3;
-  g.lineJoin = 'round';
-  g.stroke();
-
-  dashAcross(g, 0, y42, plotW, y42, cssOf('--ink-faint'));
-  dashAcross(g, 0, y0,  plotW, y0,  cssOf('--ink-soft'));
-
-  // --- les ordonnées. Le pas suit la PLACE disponible, pas l'amplitude :
-  // sinon les graduations se chevauchent.
-  g.font = '9px ' + cssOf('--mono');
-  g.textAlign = 'left';
-  g.textBaseline = 'middle';
-  const rows = Math.max(2, Math.floor((BOT - TOP) / 15));
-  const step = [10, 20, 30, 60, 90, 180].find(v => v >= (hi - lo) / rows) || 180;
-  for (let d = Math.ceil(lo / step) * step; d <= hi; d += step) {
-    const y = yOf(d);
-    if (Math.abs(y - y0) < 11 || Math.abs(y - y42) < 11) continue;
-    dashAcross(g, 0, y, plotW, y, 'rgba(20,22,26,0.07)');
-    g.fillStyle = cssOf('--ink-faint');
-    g.fillText(d + '°', plotW + 4, y);
-  }
-  g.fillStyle = cssOf('--ink-soft');
-  g.fillText('42°', plotW + 4, y42);
-  g.fillText('0°',  plotW + 4, y0);
-
-  // --- les abscisses
-  g.textBaseline = 'top';
-  g.fillStyle = cssOf('--ink-faint');
-  g.fillText(AGE_MAX === 24 ? '1 j' : AGE_MAX + ' h', 0, BOT + 2);
-  g.textAlign = 'right';
-  g.fillStyle = cssOf('--ink-soft');
-  g.fillText('maintenant', plotW, BOT + 2);
 }
 
 // ------------------------------------------------------------- la présence
-// Les trois croyances empilées, chacune multipliée par sa porte. La somme
-// est la courbe noire, chiffrée par le chevron.
+// Les vingt-quatre dernières heures du carré sous le piéton : les trois raisons
+// d'y croire, et la plus forte.
 
-function drawPresence() {
+function drawPresence(lon, lat) {
   const fitted = fitPlot(byId('p-idx'));
-  if (!fitted || !past.length) return;
+  if (!fitted) return;                       // replié, ou hors de l'admin : ne pas télécharger vingt-quatre heures
+  recall(lon, lat);
   const { g, w, h } = fitted;
 
   const plotW = w - 30, TOP = 14, BOT = h - 16;
@@ -849,29 +821,20 @@ function drawPresence() {
   const now = past[past.length - 1].t;
   const X = s => plotW * posOf(now - s.t);
 
-  // Poids appliqués ici, pas à l'échantillonnage : un curseur repondère
-  // toute l'histoire sans rien recalculer.
-  const wt = beliefWeights();
-  let base = past.map(() => 0);
-  for (const [key, wk, colour] of [['m', wt.m, cssOf('--meteo')],
-                                   ['l', wt.l, cssOf('--legende')],
-                                   ['c', wt.c, cssOf('--chance')]]) {
-    // La chance a sa propre porte : le soleil, ou la fuite — comme la carte.
-    const gateOf = key === 'c'
-      ? s => Math.max(s.gate, s.spill * wt.c)
-      : s => s.gate;
-    g.beginPath();
-    past.forEach((s, i) => {
-      const x = X(s), y = yOf(Math.min(1, base[i] + s[key] * wk * gateOf(s) * GAIN));
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
-    });
-    for (let i = past.length - 1; i >= 0; i--) g.lineTo(X(past[i]), yOf(Math.min(1, base[i])));
-    g.closePath();
-    g.fillStyle = colour;
-    g.fill();
-    base = past.map((s, i) => base[i] + s[key] * wk * gateOf(s) * GAIN);
+  // Boutons appliqués ici, pas à l'échantillonnage. Les trois partent de zéro,
+  // la plus faible par-dessus : aucune ne cache les autres.
+  const base = past.map(s => plusFort(s).v);
+  const ink3 = { m: cssOf('--meteo'), l: cssOf('--legende'), c: cssOf('--chance') };
+  for (let i = 1; i < past.length; i++) {
+    const x = X(past[i - 1]), l = X(past[i]) - x + 0.5;
+    const trois = ['m', 'l', 'c'].map(q => [Math.min(1, past[i][q] * view.belief[q] / 100), q]);
+    for (const [v, q] of trois.sort((p, r) => r[0] - p[0])) {
+      g.fillStyle = ink3[q];
+      g.fillRect(x, yOf(v), l, BOT - yOf(v));
+    }
   }
 
+  // Le trait d'encre : la plus forte, celle que la carte montre.
   g.beginPath();
   past.forEach((s, i) => {
     const x = X(s), y = yOf(Math.min(1, base[i]));
@@ -892,14 +855,14 @@ function drawPresence() {
   }
   for (const i of peaks.slice(-2)) {
     const v = Math.min(1, base[i]);
-    peakTag(g, X(past[i]), Math.max(0, yOf(v) - 16), v.toFixed(2), yOf(v), plotW);
+    peakTag(g, X(past[i]), Math.max(0, yOf(v) - 16), String(Math.round(v * 100)), yOf(v), plotW);
   }
 
   g.font = '9px ' + cssOf('--mono');
   g.fillStyle = cssOf('--ink-faint');
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  for (const [v, t] of [[1, '1.0'], [0.5, '0.5'], [0, '0']]) g.fillText(t, plotW + 4, yOf(v));
+  for (const [v, t] of [[1, '100'], [0.5, '50'], [0, '0']]) g.fillText(t, plotW + 4, yOf(v));
 
   g.textAlign = 'center';
   g.textBaseline = 'top';
@@ -915,7 +878,7 @@ function drawPresence() {
   g.fillText('maintenant', plotW, BOT + 4);
 
   const end = Math.min(1, base[base.length - 1]);
-  nowTag(g, w, yOf(end), end.toFixed(2));
+  nowTag(g, w, yOf(end), String(Math.round(end * 100)));
 }
 
 // ============================================================== LES PASTILLES
@@ -946,13 +909,13 @@ const INFO_SVG =
       ' stroke-linecap="round"/>' +
   '</svg>';
 
-const FLOOR_SAID = 'Partout on y croit un peu — c’est le plancher.';
+const LOIN = 'Aucun lieu de croyance ici.';
 
-/** Le haut lieu dont la bulle parle. Null quand elle est fermée. */
+/** Le lieu de croyance dont la bulle parle. Null quand elle est fermée. */
 let shown = null;
 
 /**
- * Le dernier haut lieu écrit. Ne réécrire qu'au changement de lieu :
+ * Le dernier lieu de croyance écrit. Ne réécrire qu'au changement de lieu :
  * refabriqué à chaque image, le bouton deviendrait incliquable.
  */
 let saidFor;
@@ -962,7 +925,7 @@ function showSaid(leg) {
   saidFor = leg;
 
   const p = byId('said');
-  p.textContent = leg ? leg.dit : FLOOR_SAID;
+  p.textContent = leg ? leg.dit : LOIN;
   if (!leg) return;
 
   const b = document.createElement('button');
@@ -1077,29 +1040,17 @@ function arcEnCiel() {
 
 // LA LED du tableau (src/pi.js) : ce que la carte montre sous le piéton,
 // rapporté au point le plus fort de la Terre. Papier = éteinte ;
-// sur le point le plus fort = pleine. Même passage que le shader : force, puis seuil.
-let bestV = 0, bestAt = -Infinity;
-const seen = x => {
-  const fv = Math.min(1, Math.pow(Math.max(0, x), 1.15) * 0.98 * view.look.tache);
-  const s = view.look.seuil;
-  if (s <= 0.001) return fv;
-  return fv < s ? 0 : 0.30 + 0.70 * Math.min(1, (fv - s) / Math.max(1 - s, 1e-3));
-};
+// sur le point le plus fort = pleine (`peint`, carres.js).
 export function ledLevel() {
-  // shortcut: le plus fort de la Terre relu toutes les 60 s (~40 ms le calcul), pas à chaque réglage.
-  if (performance.now() - bestAt > 60000) {
-    bestV = brightest(solar(simDate()), drift(), driftChance(), beliefWeights(), centreVec()).v;
-    bestAt = performance.now();
-  }
-  const top = seen(bestV);
-  return top > 0 ? Math.min(1, seen(hereIdx) / top) : 0;
+  const top = peint(strongest());
+  return top > 0 ? Math.min(1, peint(hereIdx) / top) : 0;
 }
 
-// TÉLÉPORTATION. Un haut lieu, au hasard — jamais celui où l'on est déjà.
+// TÉLÉPORTATION. Un lieu de croyance ou une photo, au hasard — jamais là où l'on est déjà.
 function teleportation() {
   const [lon, lat] = centre();
-  const here = nearestLegend(lon, lat);
-  const pool = LEGEND_POINTS.filter(l => l !== here);
+  const here = nearestLegend(lon, lat, view.look.portee);
+  const pool = [...LEGEND_POINTS, ...PHOTOS].filter(l => l !== here && angDist(l.lon, l.lat, [lon, lat]) > 0.3);
   const l = pool[Math.floor(Math.random() * pool.length)];
   // Pendant un dessin, le trait se coupe et reprend à l'arrivée.
   if (view.drawing) view.traits.push({ d0: traitEnd(), pts: [] });
@@ -1188,9 +1139,9 @@ export function pietine() {
 // LES RÉGLAGES 1.2. Le Pi fait foi : on lit les siens, puis chaque geste
 // lui est envoyé ; il les garde et les pousse au tableau (src/pi.js).
 // Ailleurs (GitHub Pages, serve.py) /reglages n'existe pas : tiroir caché.
-const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', cadence: v => v + ' /s',
-                  vie: v => v + ' s', taille: v => v + ' px', vitesse: v => v + ' px/s',
-                  portee: v => '× ' + v, nom: v => v + ' px', frappe: v => v + ' /s', anneaux: v => '+ ' + v + ' /s',
+const R12_FMT = { trait: v => v + ' px', tour: v => v + ' px', couleur: v => v + ' s',
+                  souffle: v => v + ' s', taille: v => v + ' px',
+                  portee: v => '× ' + v, frappe: v => v + ' /s', anneaux: v => '+ ' + v + ' /s',
                   rayon: v => v + ' px', duree: v => v + ' s',
                   eclats: v => v, eclatV: v => v + ' px/s', eclatVie: v => v + ' s' };
 
@@ -1249,7 +1200,7 @@ export const plaque = {
   contrasteTerre: p => turnKnob('s-terres', p),
   contrasteMer:   p => turnKnob('s-mer', p),
   irisation:      p => turnKnob('s-franges', p),
-  sensibilite:    p => turnKnob('s-seuil', p),
+  sensibilite:    p => turnKnob('s-sens', p),
   icones:         p => turnKnob('s-icon', p),
   zoom:           p => turnKnob('s-zoom', p),
   couloir:        on => { byId('s-porte').checked = !!on; showPorte(); },
@@ -1266,15 +1217,18 @@ let hereIdx = 0;
 /** À chaque image. `c` : le réticule ; `sun` : le soleil de l'instant simulé. */
 export function refreshPanel(sun, c, now) {
   const [lon, lat] = c;
-  recall(lon, lat);
-  const last = past[past.length - 1];
-  const wt = beliefWeights();
-  // Même formule que le shader, au réticule (flaque = 1). Calculé même sans
-  // panneau : la LED du tableau la suit (src/pi.js).
-  const gC = Math.max(last.gate, last.spill * wt.c);
-  hereIdx = Math.min(1, ((last.m * wt.m + last.l * wt.l) * last.gate
-                      + last.c * wt.c * gC) * GAIN);
-  if (bare) return;
+  // Le chiffre de la carte, lu et non recalculé. Même sans panneau : la LED
+  // du tableau le suit (src/pi.js).
+  hereIdx = valueAt(lon, lat);
+  showHeliodon(lon, lat, sun);
+  if (bare) {
+    const t = releve();
+    byId('releve-seul').hidden = !t.includes('simulée');
+    dire('releve-seul', 'relevé : ' + t);
+    return;
+  }
+  dire('src-releve', releve());
+  showEchelle();
 
   byId('f-pos').textContent =
     `${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}  ` +
@@ -1284,26 +1238,15 @@ export function refreshPanel(sun, c, now) {
     `${HHMM(now.getUTCHours())}:${HHMM(now.getUTCMinutes())} UTC · ` +
     `${HHMM(now.getUTCDate())}/${HHMM(now.getUTCMonth() + 1)}`;
 
-  const mn = last.gate > 0 ? openFor(lon, lat, sun) : null;
-  const reste = mn == null ? ''
-    : ' ' + (mn >= 90 ? (mn / 60).toFixed(1) + ' h' : Math.round(mn) + ' min');
-  // Porte fermée, la chance peut passer : le dire, sinon on croit à une panne.
-  const leak = last.gate <= 0 && last.spill * wt.c > 0.02;
-  byId('h-sun').textContent = last.h.toFixed(1) + '° · ' +
-    (last.gate > 0 ? 'ouverte' + reste
-                   : (last.h <= 0.4 ? 'nuit' : 'trop haut') +
-                     (leak ? ' · la chance passe' : ''));
+  byId('h-idx').textContent = Math.round(hereIdx * 100) + ' %';
 
-  byId('h-idx').textContent = hereIdx.toFixed(2);
-
-  const near = nearestLegend(lon, lat);
+  const near = nearestLegend(lon, lat, view.look.portee);
   showSaid(near);
   const kids = byId('chips').children;
   for (let i = 0; i < kids.length; i++)
     kids[i].setAttribute('aria-pressed', String(LEGEND_POINTS[i] === near));
 
-  drawHeliodon();
-  drawPresence();
+  drawPresence(lon, lat);
   showBeat();
 }
 
@@ -1318,9 +1261,9 @@ export function initPanel(invalidate, resize, shaderProfile) {
   for (const [, bodyId, openByDefault] of FOLDS) folded[bodyId] = !openByDefault;
 
   loadKnobs();
-  // Sur le web, l'adresse décide : la carte seule, ou « ?interface » avec la plaque.
+  // Sur le web, le panneau est ouvert au départ, sauf sur téléphone.
   const q = new URLSearchParams(location.search);
-  if (!q.has('pi')) byId('p-interface').checked = q.has('interface');
+  if (!q.has('pi')) byId('p-interface').checked = q.has('interface') || innerWidth > 700;
   loadReperes();
   buildChips();
   initR12();
@@ -1329,8 +1272,12 @@ export function initPanel(invalidate, resize, shaderProfile) {
   // L'ADMIN par /admin, qui renvoie ici avec « ?admin ». Caché, pas protégé.
   const admin = new URLSearchParams(location.search).has('admin');
   byId('box-admin').hidden = !admin;
-  // LÉGENDES et RÉGLAGES : admin seulement. La plaque passe toujours par `plaque`.
+  byId('box-carte').hidden = q.has('pi');
+  byId('src-legendes').textContent = `${LEGEND_POINTS.length} lieux, ${LEGEND_POINTS.filter(l => l.src).length} avec leur source`;
+  byId('src-photos').textContent = `${PHOTOS.length}, sous licence libre`;
+  // ALGORITHME, LÉGENDES et RÉGLAGES : admin seulement. La plaque passe toujours par `plaque`.
   // Sur la page publique, la fausse plaque remplace RÉGLAGES (src/plaquette.js).
+  byId('box-algo').hidden = !admin;
   byId('box-leg').hidden = !admin;
   byId('box-reg').hidden = !admin && !(q.has('pi') && q.has('interface'));
 
@@ -1366,12 +1313,6 @@ export function initPanel(invalidate, resize, shaderProfile) {
     input.addEventListener('change', () => { view.glsMove = pc / 100; repaint(); saveKnobs(); });
   }
 
-  // PIXEL et PALETTE — voir `view.pix`, `view.pal`.
-  for (const n of PIX) {
-    const input = byId('pix-' + n);
-    input.checked = view.pix === n;
-    input.addEventListener('change', () => { view.pix = n; repaint(); saveKnobs(); });
-  }
   for (const k of COASTS) {
     const input = byId('cote-' + k);
     input.checked = view.coasts === k;
@@ -1392,9 +1333,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
       const r = profile();
       if (!r) return;
       const ms = v => v.toFixed(v < 10 ? 2 : 1) + ' ms';
-      const rows = [['une image', r.tout], ['socle', r.socle], ['relief', r.relief],
-                    ['tache', r.tache], ['· grain', r.grain], ['· chance', r.chance],
-                    ['· météo', r['météo']], ['· légendes', r['légendes']]];
+      const rows = [['une image', r.tout], ['socle', r.socle], ['relief', r.relief]];
       list.innerHTML = rows.map(([n, v]) =>
         `<div class="gauge deep"><span>${n}</span><em>${ms(v)}</em></div>`).join('');
       repaint();
@@ -1442,6 +1381,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
   byId('s-porte').addEventListener('change', e => plaque.couloir(e.target.checked));
   byId('p-interface').addEventListener('change', e => plaque.interface(e.target.checked));
   byId('p-formule').addEventListener('change', e => plaque.formule(e.target.checked));
+  byId('hel-aide').addEventListener('click', () => byId('help-open').click());   // la feuille dit ce qu'il montre
   byId('formule-ecran').addEventListener('click', () => plaque.formule(false));
   byId('p-poeme').addEventListener('change', e => plaque.poeme(e.target.checked));
   // LE SON, admin : volume (100 % = gain 2, de 0 à 200 %), écart, muet. Le tableau garde son volume (0,6).
@@ -1501,7 +1441,7 @@ export function initPanel(invalidate, resize, shaderProfile) {
   addEventListener('keydown', e => { if (e.key === 'Escape' && noted) closeNote(); });
 
   // La feuille de provenance : clic hors du cadre ou Échap. Ici et non dans
-  // chrome.js : c'est le panneau qui sait quel haut lieu est au réticule.
+  // chrome.js : c'est le panneau qui sait quel lieu de croyance est au réticule.
   const sheet = byId('src-sheet');
   byId('src-close').addEventListener('click', closeSrc);
   sheet.addEventListener('click', e => { if (e.target === sheet) closeSrc(); });

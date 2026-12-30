@@ -8,6 +8,9 @@
    la garde sans réseau, et la première image n'attend plus Google. */
 @font-face { font-family: "Fragment Mono"; src: url("fonts/FragmentMono-Regular.ttf") format("truetype"); font-display: swap; }
 @font-face { font-family: "Fragment Mono"; font-style: italic; src: url("fonts/FragmentMono-Italic.ttf") format("truetype"); font-display: swap; }
+/* Iosevka, plus serrée et avec un vrai gras : le mot et le détail des étiquettes. */
+@font-face { font-family: Iosevka; src: url("fonts/iosevka-latin-400-normal.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: Iosevka; font-weight: 700; src: url("fonts/iosevka-latin-700-normal.woff2") format("woff2"); font-display: swap; }
 
 :root {
   --paper:     #ffffff;
@@ -55,6 +58,7 @@ body {
   display: block;
 }
 #gl  { z-index: 0; background: var(--paper); }
+#tache { z-index: 0; pointer-events: none; mix-blend-mode: multiply; }
 #ink { z-index: 1; touch-action: none; cursor: grab; }
 #ink.dragging { cursor: grabbing; }
 
@@ -99,7 +103,6 @@ body.idle .rail { opacity: .62; }
 
 /* Chaque graphe a sa hauteur, écrite ici en clair. */
 #box-est { display: flex; flex-direction: column; }
-#p-sun { height: 130px; flex: none; }
 #p-idx { height: 118px; flex: none; }
 
 /* Replié, un registre n'est plus que son bandeau, sans filet. */
@@ -295,7 +298,7 @@ canvas.plot { display: block; width: 100%; margin-top: 5px; flex: 1; min-height:
   color: var(--ink);
   cursor: pointer;
 }
-/* Éteint quand le choix n'est pas disponible (« météo » sans data/weather.png). */
+/* Éteint quand le choix n'est pas disponible (« météo » sans data/heures.json). */
 .choice label.off { color: var(--ink-faint); cursor: default; }
 .choice b { font-weight: normal; }
 
@@ -381,9 +384,15 @@ canvas.plot { display: block; width: 100%; margin-top: 5px; flex: 1; min-height:
 .dial:has(> input[type="checkbox"]) > label { justify-self: start; padding: 0 5px; margin-left: -5px; }
 .dial:has(> input[type="checkbox"]:checked) > label { background: var(--ink); color: var(--paper); }
 
-/* La légende de l'héliodon : S sur son aplat rouge. */
-.leg-s { margin: 0; padding: 2px 10px 0; font-size: 11px; color: var(--ink-soft); }
-.leg-s b { font-weight: normal; padding: 0 4px; background: var(--soleil); color: var(--ink); }
+/* L'héliodon : un seul glyphe à la fois. Fond opaque, celui du trait qui barre. */
+#hel { display: block; width: 100%; background: #eef0f3; letter-spacing: 0; }
+#hel text { fill: #14161a; stroke: none; }
+#hel .doux { fill: #6f767f; }
+#hel:not([data-ciel="possible"]) .si-possible, #hel:not([data-ciel="haut"]) .si-haut,
+#hel:not([data-ciel="couche"]) .si-couche, #hel[data-ciel="possible"] .barre { display: none; }
+#hel:not([data-ciel="possible"]) .porte { opacity: .5; }
+/* La hauteur du soleil n'est dans le bandeau que replié : ouvert, elle est dessous. */
+#box-hel:not(.folded) #h-sun { display: none; }
 
 /* La case à cocher : un carré plein, du même dessin que les poignées. */
 .dial input[type="checkbox"] {
@@ -625,8 +634,16 @@ input[type="range"]::-moz-range-thumb {
 .presses { display: grid; grid-template-columns: 1fr 1fr; margin-top: 2px; }
 .presses button:active { color: var(--paper); background: var(--ink); border-color: var(--ink); }
 
-/* Interface éteinte : il ne reste que la carte. */
-body.bare .rail { display: none; }
+/* Interface éteinte : la carte et l'héliodon, sans cadre ni mots, dans le coin. */
+body.bare .rail { left: auto; width: auto; height: auto; padding: 16px; overflow: visible; }
+body.bare .rail > :not(#box-hel, #releve-seul), body.bare #box-hel > .head,
+body.bare #hel text, body.bare #hel .barre[stroke] { display: none; }
+body.bare #box-hel { width: 150px; align-self: flex-end; border: 0; background: none; opacity: .85; pointer-events: none; }
+body.bare #corps-hel { display: block; }                /* même replié dans le panneau */
+body.bare #hel { background: none; stroke-width: 1.9; margin-top: -18px; }
+#releve-seul { margin: 0; text-align: right; color: var(--ink-soft); font-size: 11px; }
+body:not(.bare) #releve-seul { display: none; }
+@media (max-width: 700px) { body.bare .rail { padding: 12px; } body.bare #box-hel { width: 112px; } }
 .iface-on {
   position: fixed;
   z-index: 3;
@@ -688,10 +705,11 @@ html.formule canvas { filter: grayscale(1); }
 
 /* L'écran de la formule, en mots (formule-mots.html) : un registre centré,
    fond opaque, la carte (en noir et blanc, plus bas) visible tout autour. */
-.fecran { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
-.fbox { width: 72%; background: #ebedf0; }
+.fecran { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; container-type: inline-size;
+  padding: 0 var(--cmd-d, 0px) var(--cmd-b, 0px) var(--cmd-g, 0px); }   /* à côté de COMMANDES, jamais dessous */
+.fbox { width: calc(100% - 32px); max-width: 72vw; background: #ebedf0; }
 .fbox .head { background: #fff; }
-.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: 22px; letter-spacing: 0;
+.fx { display: grid; justify-content: center; padding: 28px 8px 22px; font-size: min(22px, 2.15cqi); letter-spacing: 0;
       line-height: 1.9; white-space: nowrap; -webkit-text-stroke: .4px currentColor; }
 .fx .t { padding: 1px 6px; }
 .fx .op { color: var(--ink-soft); }
@@ -701,10 +719,31 @@ html.formule canvas { filter: grayscale(1); }
 .flegende b { font-weight: normal; color: var(--ink); padding: 0 4px; align-self: flex-start; }
 .fecran .rouge { background: #ff5a4e; } .fecran .orange { background: #ff9f1c; }
 .fecran .jaune { background: #ffd60a; } .fecran .vert { background: #2ec27e; }
-.fecran .bleu { background: #5b8cff; } .fecran .violet { background: #a46bf0; }
-@media (max-width: 900px) {
-  .fbox { width: 92%; } .fx { font-size: 3.4vw; } .flegende { grid-template-columns: repeat(2, 1fr); }
+@container (max-width: 800px) {
+  .fbox { max-width: none; } .fx { font-size: 16px; white-space: normal; text-align: center; } .flegende { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* LA BOÎTE des légendes et des photos (src/boite.js), d'après la planche
+   photo-reference. Elle ne prend pas la main : la carte reste saisissable. */
+.bt { position: fixed; z-index: 2; pointer-events: none; color: #14161a; letter-spacing: 0; }
+.bt canvas { position: absolute; left: 0; top: 0; }
+.bt .tx { position: relative; padding: 12px 14px; }
+.bt .nom { font-size: 22px; line-height: 26px; }
+.bt .dit { font-size: 13px; line-height: 18px; margin-top: 4px; }
+.bt .lieu { font-size: 13px; line-height: 18px; }
+.bt .nom ~ .lieu { font-size: 11px; line-height: 16px; margin-top: 8px; }
+.bt .src { font-size: 11px; line-height: 16px; color: #6f767f; }
+.bt .dit + .src { margin-top: 8px; }
+.bt span { white-space: nowrap; }
+.bt i { font-style: normal; visibility: hidden; }
+.bt i.on { visibility: visible; }
+/* Photo verticale : le texte est posé dessus, jamais sur l'arc (« haut », photos.js). */
+.bt.v .tx { position: absolute; left: 0; bottom: 0; width: max-content; max-width: calc(100% - 24px); }
+.bt.v.haut .tx { top: 0; bottom: auto; }
+/* Photo verticale sur téléphone : le texte à droite. */
+.bt.d { display: flex; align-items: flex-end; }
+.bt.d .tx { flex: 1; min-width: 0; padding: 10px 10px 10px 12px; }
+.bt.d .nom { font-size: 18px; line-height: 22px; }
 
 /* Le poème, par-dessus la carte. Il ne prend pas la main. */
 .poeme {
@@ -735,10 +774,12 @@ html.formule canvas { filter: grayscale(1); }
           padding-top: calc(8px + env(safe-area-inset-top, 0px)); gap: 6px; }
   .body { padding: 5px 8px 7px; gap: 5px; }
   .head { padding: 2px 8px; }
-  #p-sun { height: 115px; }
   #p-idx { height: 88px; }
   .head { letter-spacing: .08em; }
+  .sub .head { margin: 0 -8px; }      /* la marge du corps : au-delà, une barre de défilement */
+  .sub:first-child .head { margin-top: -5px; }
   .reading { letter-spacing: 0; gap: 4px; flex-wrap: wrap; }
+  .plaque .choice { gap: 7px; letter-spacing: 0; }     /* sinon « Demain » déborde dès que la barre verticale paraît */
 }
 
 @media (max-width: 620px) {
@@ -749,74 +790,128 @@ html.formule canvas { filter: grayscale(1); }
   .sheet-inner { padding: 26px 20px 28px; }
 }
 
-/* ===================================================== LA FAUSSE PLAQUE
-   La page sans « ?pi » (src/plaquette.js) : une plaquette d'inox sablé
-   posée sur la carte. 2 × 9 sur ordinateur ; en bas sur téléphone, deux
-   moitiés, une à la fois, et une flèche pour passer de l'une à l'autre. */
-.plaquette {
-  position: fixed;
-  z-index: 3;
+/* ========================================================== COMMANDES
+   La page sans « ?pi » (src/plaquette.js), d'après la planche plaque-web-A.
+   2 × 9 sur ordinateur ; deux moitiés sur téléphone. */
+.cmds {
+  position: fixed; z-index: 3;
   left: calc(16px + env(safe-area-inset-left, 0px));
   top: calc(16px + env(safe-area-inset-top, 0px));
-  width: 330px;
-  font-family: var(--mono);
-  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
-  border-radius: 4px;
-  background-color: #d6d6d3;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"),
-    linear-gradient(160deg, #e2e2df, #cfcfcc 60%, #d8d8d5);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 6px 18px rgba(0, 0, 0, .14);
+  width: 372px;
+  border: 1px solid var(--rule);
+  background: rgba(238, 240, 243, .94);
+  color: #14161a;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
-.plaquette .grip { display: flex; justify-content: center; align-items: center;
-  width: 100%; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
-.plaquette .grip span { width: 36px; height: 3px; border-radius: 2px; background: #8f908e; }
-.plaquette .cells { display: grid; grid-template-rows: repeat(9, auto); grid-auto-flow: column;
-  grid-auto-columns: 1fr; gap: 0 12px; padding: 0 10px 10px; }
-.plaquette.folded .cells { display: none; }
-.plaquette .cell { display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  min-height: 44px; padding: 0 2px 0 4px; border-bottom: 1px solid rgba(70, 72, 74, .22); }
-.plaquette .lab { display: flex; gap: 4px; font-size: 10px; letter-spacing: .02em;
-  color: #55575a; text-shadow: 0 1px 0 rgba(255, 255, 255, .7); white-space: nowrap; }
-.plaquette .lab i { font-style: normal; }
-.plaquette .ctl { display: block; flex: none; padding: 0; border: 0; background: none;
-  cursor: pointer; touch-action: none; outline: none; }
-.plaquette .ctl svg { display: block; width: 100%; height: 100%; overflow: visible; fill: #1d1d1d; }
-.plaquette .ctl .ring { fill: none; stroke: #1d1d1d; stroke-width: 1.5; }
-.plaquette :focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); border-radius: 50%; }
-.plaquette .grip:focus-visible { border-radius: 4px; }
-.plaquette .k { width: 28px; height: 28px; cursor: grab; }
-.plaquette .k:active { cursor: grabbing; }
-.plaquette .k .rot { stroke: #f4f3ef; stroke-width: 2.4; stroke-linecap: round; transform-origin: 18px 18px; }
-.plaquette .p { width: 24px; height: 24px; }
-.plaquette .p:active svg circle:last-child { fill: #3a3a3a; }
-.plaquette .s { width: 36px; height: 18px; }
-.plaquette .s .lev { transition: transform .12s; }
-.plaquette .s.on .lev { transform: translateX(22px); }
-@media (prefers-reduced-motion: reduce) { .plaquette .s .lev { transition: none; } }
-/* La valeur touchée : sous la plaquette (au-dessus sur téléphone). */
-.plaquette .touche { position: absolute; left: 4px; bottom: auto; top: calc(100% + 8px); transform: none; }
-.plaquette.folded .touche { top: calc(100% + 4px); }
-.plaquette .half { display: none; }
-/* La plaquette remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
-html.plaquette .iface-on { display: none; }
+.cmds.prise { box-shadow: 0 6px 18px rgba(0, 0, 0, .16); }
+.cmds button { font: inherit; letter-spacing: inherit; color: inherit; padding: 0; border: 0; background: none; cursor: pointer; }
+.cmds .tete { display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 10px;
+  background: rgba(255, 255, 255, .96); border-bottom: 1px solid var(--rule); font-size: 12px; line-height: 16px; letter-spacing: .16em;
+  cursor: grab; touch-action: none; }
+.cmds.prise .tete { cursor: grabbing; }
+.cmds .t { -webkit-text-stroke: .4px currentColor; }
+.cmds .points { width: 22px; height: 8px; background: radial-gradient(circle, #9aa1aa 1.1px, transparent 1.4px) 0 0 / 5.5px 4px; }
+.cmds .r { display: flex; gap: 16px; color: #6f767f; letter-spacing: .05em; }
+/* On touche plus large que le signe. */
+.cmds .r button, .cmds .ctl, .cmds .onglet { position: relative; }
+.cmds .r button::after { content: ""; position: absolute; inset: -6px -8px; }
+.cmds .half { display: none; }
+.cmds .cases { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(9, 42px);
+  column-gap: 16px; padding: 0 10px 6px; }
+.cmds .case { display: grid; grid-template-columns: 1fr 10px auto 10px; column-gap: 4px; align-items: center; border-bottom: 1px solid rgba(20, 22, 26, .1); }
+.cmds .sg { text-align: center; font-size: 12px; color: #6f767f; }
+.cmds .lab { font-size: 11.5px; letter-spacing: .03em; white-space: nowrap; color: #2b2f35; }
+.cmds .ctl { flex: none; width: 28px; height: 28px; touch-action: none; }
+.cmds .ctl::after { content: ""; position: absolute; inset: -7px -8px; }
+.cmds .ctl svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cmds .k { cursor: grab; }
+.cmds .k:active { cursor: grabbing; }
+.cmds .rot, .cmds .lev { transform-origin: 18px 18px; }
+.cmds .p:active svg { filter: brightness(.85); }
+.cmds .lev { transition: transform .12s; }
+.cmds .s.on .lev { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { .cmds .lev { transition: none; } }
+.cmds button:focus-visible { outline: 0; }
+.kbd .cmds button:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+
+/* Repliée : un bouton vertical contre le bord. */
+.cmds .onglet { display: none; }
+.cmds.folded { width: 30px; height: 132px; border: 0; background: none; }
+.cmds.folded .tete, .cmds.folded .cases { display: none; }
+.cmds.folded .onglet { display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  width: 30px; height: 132px; padding: 10px 0; font-size: 12px; line-height: normal; letter-spacing: 0; touch-action: none;
+  background: rgba(255, 255, 255, .97); border: 1px solid #c5cad2; border-left: 0; }
+.cmds.folded.d .onglet { border-left: 1px solid #c5cad2; border-right: 0; }
+.cmds .onglet .t { writing-mode: vertical-rl; letter-spacing: .16em; }
+.cmds .onglet::after { content: ""; position: absolute; inset: 0 -14px 0 0; }
+.cmds.d .onglet::after { inset: 0 0 0 -14px; }
+
+.bord-vert { position: fixed; z-index: 4; top: 0; bottom: 0; left: 0; width: 5px; background: #bcff00; pointer-events: none; }
+.bord-vert.d { left: auto; right: 0; }
+
+/* La valeur touchée : sous la boîte ; au-dessus quand il n'y a plus la place. */
+.cmds .touche { position: absolute; left: 4px; bottom: auto; top: calc(100% + 8px); transform: none; }
+.cmds.bas .touche { top: auto; bottom: calc(100% + 8px); }
+/* En colonne : dix-huit commandes l'une sous l'autre, serrées, en trois groupes.
+   La valeur touchée, à côté. */
+.cmds.col:not(.folded) { width: 176px; }
+.cmds.col:not(.folded) .cases { display: block; padding: 3px 8px 5px 10px; }
+.cmds.col .case { height: var(--case); border: 0; }
+.cmds.col .case.debut { margin-top: 5px; padding-top: 5px; height: calc(var(--case) + 5px); border-top: 1px solid rgba(20, 22, 26, .14); }
+.cmds.col .ctl { width: 20px; height: 20px; }
+.cmds.col .ctl::after { inset: -3px -14px; }
+.cmds.col .points { display: none; }
+.cmds.col .tete { height: 24px; padding: 0 8px 0 10px; letter-spacing: .1em; font-size: 11.5px; }
+.cmds.col .touche, .cmds.col.bas .touche { top: 0; bottom: auto; left: calc(100% + 8px); white-space: nowrap; }
+.cmds.col.adroite .touche { left: auto; right: calc(100% + 8px); }
+/* Sur ordinateur, pas de boîte : les commandes écrites sur la carte, avec un liseré
+   blanc. Le titre garde la sienne : c'est la poignée. */
+@media (min-width: 701px) {
+  .cmds:not(.folded) { background: none; border-color: transparent; box-shadow: none; }
+  .cmds:not(.folded) .tete { background: #fff; border: 1px solid #c9ced6; }
+  .cmds.prise .tete { border-color: #14161a; }
+  .cmds:not(.folded) .lab, .cmds:not(.folded) .sg, .cmds:not(.folded) .r button {
+    color: #14161a; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 4px #fff; }
+  .cmds:not(.folded) .case, .cmds.col .case.debut { border-color: transparent; }
+  .cmds .p svg circle:first-child { stroke: #14161a; stroke-width: 1.3; }
+}
+/* Elle remplace le « + » de l'interface ; sur téléphone, le plein écran aussi. */
+html.commandes .iface-on { display: none; }
 @media (max-width: 700px) {
-  .plaquette { left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
-    top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; }
-  .plaquette .grip { height: 32px; }
-  .plaquette .half { display: grid; place-items: center; position: absolute; top: 0; right: 0;
-    width: 52px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
-  .plaquette .half svg { width: 12px; height: 12px; fill: none; stroke: #55575a; stroke-width: 1.6;
-    stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
-  .plaquette[data-half="2"] .half svg { transform: scaleX(-1); }
-  .plaquette.folded .half { display: none; }
-  .plaquette .cells { grid-template-rows: none; grid-template-columns: 1fr 1fr; grid-auto-flow: row;
-    gap: 0 12px; padding: 0 10px 8px; }
-  .plaquette .cell { order: var(--o); min-height: 48px; }
-  .plaquette[data-half="1"] .cell[data-half="2"],
-  .plaquette[data-half="2"] .cell[data-half="1"] { display: none; }
-  .plaquette .touche { top: auto; bottom: calc(100% + 8px); }
-  html.plaquette .plein { display: none; }
-  html.plaquette .rail { width: 100%; height: auto; max-height: 100%; }
+  .cmds { left: calc(8px + env(safe-area-inset-left, 0px)); top: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); touch-action: none; }
+  .cmds .tete { height: 40px; }
+  .cmds .half { display: block; }
+  .cmds .r button::after { inset: -12px -8px; }
+  .cmds .cases { grid-auto-flow: row; grid-template-rows: none; grid-auto-rows: 48px; }
+  .cmds .case { order: var(--o); }
+  .cmds .ctl::after { inset: -10px -8px; }
+  .cmds[data-half="1"] .case[data-half="2"],
+  .cmds[data-half="2"] .case[data-half="1"] { display: none; }
+  html.commandes .plein { display: none; }
+  html.commandes .rail { width: 100%; height: auto; max-height: 100%; }
 }
-/* L'écran de la formule couvre tout, sauf la plaquette : FORMULE s'y éteint. */
-html.formule .plaquette { z-index: 55; }
+/* L'écran de la formule couvre tout, sauf COMMANDES : FORMULE s'y éteint. */
+html.formule .cmds { z-index: 55; }
+
+/* LA CARTE : ce qu'on voit, en quelques lignes (page sans « ?pi »). */
+#box-carte p { margin: 0; line-height: 1.5; color: var(--ink); }
+#box-carte .echelle { display: grid; grid-template-columns: repeat(10, 1fr); height: 14px; border: 1px solid #14161a; }
+#box-carte .mots { display: flex; justify-content: space-between; margin-top: -4px; color: var(--ink-soft); }
+#box-carte dl { display: grid; grid-template-columns: 22px 1fr; gap: 7px 8px; margin: 2px 0 0; line-height: 1.45; }
+#box-carte dt { display: grid; place-items: start center; padding-top: 1px; }
+#box-carte dd { margin: 0; color: var(--ink); }
+#box-carte svg { display: block; }
+
+/* LES DONNÉES : d'où ça vient, et de quand. */
+#box-sources dl { display: grid; grid-template-columns: 74px 1fr; gap: 4px 8px; margin: 0; line-height: 1.45; }
+#box-sources dt { color: var(--ink-soft); }
+#box-sources dd { margin: 0; color: var(--ink); }
+#box-sources a { color: inherit; text-underline-offset: 2px; }
+
+/* LA CARTE : lire une étiquette. */
+#box-carte .titre-etiq { margin: 10px 0 0; }
+#box-carte dl.etiq { grid-template-columns: 44px 1fr; margin-top: 5px; }
+#box-carte dl.etiq dt { display: flex; align-items: flex-start; gap: 2px; }
+#box-carte dl.etiq b { font: 700 12px/1 Iosevka, monospace; color: #14161a; background: #3df5c0; border: 1px solid #14161a; padding: 3px 4px; }
+#box-carte dl.etiq b.nu { background: none; border: 0; padding: 3px 0 0; }

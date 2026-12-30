@@ -1,0 +1,30 @@
+# Mesurer le robot (POUR-ORCA §34 A) : le temps, la mémoire, le poids.
+# Ne publie rien : pas d'étape Pages, aucun droit d'écriture.
+# À la main seulement ; le bouton n'apparaît que si ce fichier est sur main.
+
+name: mesurer le robot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mesurer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # algo : 72 heures, celles de donnees-algo, pour comparer les valeurs.
+        heures: [algo, '120']
+        # Deux fois : une seule mesure ne dit pas si elle est stable.
+        fois: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet numpy scipy pillow omfiles
+      - run: python build/mesure_robot.py ${{ matrix.heures }} sortie

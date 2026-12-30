@@ -1,19 +1,20 @@
 // =========================================================================
 //  L'ENCRE
 //
-//  Le calque 2D sur la carte peinte : côtes, réticule, étiquettes, lieux.
+//  Le calque 2D sur la carte peinte : réticule, étiquettes, lieux.
 //  Tous partagent LA LISTE D'ENCOMBREMENT, remplie par ordre de priorité :
-//  réticule et panneau, étiquettes d'arc, hauts lieux, villes. Une ville
+//  réticule et panneau, étiquettes d'arc, signes, villes. Une ville
 //  qui gênerait un arc disparaît, jamais l'inverse.
 // =========================================================================
 
-import { DEG, RAD, M, fy, fyp, clamp1, flatten, matT, geoVec, angDist } from './projection.js';
-import { arcLevel } from './son.js';
-import { view, scale, sx, sy, gait, coastWidth, r12, centreVec } from './view.js';
+import { DEG, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
+import { view, sx, sy, gait, r12, centreVec, ZMAX } from './view.js';
 import { zones } from './zones.js';
-import { CITY, tierAt, placeLine } from './ground.js';
+import { valueAt, motDe, fondDe, dansCouloir } from './carres.js';
+import { bordDuMonde, pixSous } from './formes.js';
+import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
-import { COAST } from '../data/coast.js';
+import { PHOTOS } from './photos.js';
 
 const FACE = '"Fragment Mono", ui-monospace, monospace';
 
@@ -21,30 +22,21 @@ let ink = null;
 
 export function initInk(canvas) {
   ink = canvas.getContext('2d');
-  // Le canevas ne charge pas une police de lui-même : Fragment Mono (texte près d'un haut lieu).
-  document.fonts?.load('16px "Fragment Mono"').catch(() => {});
+  // Le canevas ne charge pas une police de lui-même.
+  for (const p of ['16px "Fragment Mono"', '13px Iosevka', 'bold 13px Iosevka']) document.fonts?.load(p).catch(() => {});
   return ink;
 }
 
-/**
- * L'emprise du panneau, en pixels d'écran : aucune étiquette n'y est écrite.
- * Mesurée par redimensionnement, pas par image (calcul de mise en page).
- */
-let railBox = null;
+/** Les boîtes posées sur la carte, en pixels d'écran : aucune étiquette n'y est écrite. */
+let fixes = [];
 
-/**
- * L'union des BOÎTES, pas la colonne (toujours pleine hauteur). À rappeler
- * quand un registre se plie ou se déplie.
- */
+/** À chaque balayage, et quand une boîte se plie ou se déplace ; pas à chaque
+ *  image (calcul de mise en page). */
 export function measureRail() {
-  railBox = null;
-  for (const box of document.querySelectorAll('.rail .box')) {
+  fixes = [];
+  for (const box of document.querySelectorAll('.rail .box, #plaquette, .bt')) {
     const r = box.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
-    railBox = railBox
-      ? [Math.min(railBox[0], r.left), Math.min(railBox[1], r.top),
-         Math.max(railBox[2], r.right), Math.max(railBox[3], r.bottom)]
-      : [r.left, r.top, r.right, r.bottom];
+    if (r.width && r.height) fixes.push([r.left, r.top, r.right, r.bottom]);
   }
 }
 
@@ -55,307 +47,245 @@ export function rescale() {
   measureRail();
 }
 
-// ---------------------------------------------------------- les côtes
-
-/** Rayon utile autour du centre, en degrés. Dézoomé, le test coûterait plus que le tracé. */
-function visibleRadius() {
-  if (view.zoom < 2) return 181;
-  return Math.min(181, Math.hypot(view.W / 2, view.H / 2) / scale() * 75 + 15);
-}
-
-// Niveaux de détail, éclaircis une fois au chargement : un point n'est
-// gardé que s'il s'écarte du précédent d'au moins `tol` degrés. Les
-// vecteurs unitaires sont précalculés au passage.
-const LOD = [0, 0.04, 0.1, 0.25, 0.6];
-
-function prepare(rings) {
-  for (const ring of rings) {
-    const p = ring.p, n = p.length / 2;
-    ring.lod = LOD.map(tol => {
-      const keep = [];
-      let lx = 1e9, ly = 1e9;
-      for (let i = 0; i < n; i++) {
-        const lon = p[2*i], lat = p[2*i+1];
-        const d = Math.max(Math.abs(lon - lx) * Math.cos(lat * DEG), Math.abs(lat - ly));
-        if (i === 0 || i === n - 1 || d >= tol) { keep.push(i); lx = lon; ly = lat; }
-      }
-      const v = new Float32Array(keep.length * 3);
-      keep.forEach((i, k) => {
-        const cp = Math.cos(p[2*i+1] * DEG);
-        v[3*k]   = cp * Math.cos(p[2*i] * DEG);
-        v[3*k+1] = cp * Math.sin(p[2*i] * DEG);
-        v[3*k+2] = Math.sin(p[2*i+1] * DEG);
-      });
-      return v;
-    });
-  }
-}
-prepare(COAST.coast);
-prepare(COAST.lakes);
-
-/** Le niveau le plus clair dont l'écart reste sous un demi-pixel. */
-function lodFor() {
-  const tol = 0.5 * RAD / (scale() * view.dpr);
-  let k = 0;
-  while (k + 1 < LOD.length && LOD[k + 1] <= tol) k++;
-  return k;
-}
-
-function drawRings(rings, radius, centre, Rt, width, alpha) {
-  ink.lineWidth = width;
-  ink.strokeStyle = `rgba(20,22,26,${alpha})`;
-  ink.lineJoin = 'round';
-  ink.lineCap = 'round';
-  ink.beginPath();
-
-  // Equal Earth déroulée ici : `flatten` allouerait un tableau par point.
-  const r0 = Rt[0], r1 = Rt[1], r2 = Rt[2], r3 = Rt[3], r4 = Rt[4],
-        r5 = Rt[5], r6 = Rt[6], r7 = Rt[7], r8 = Rt[8];
-  const s = scale(), cxW = view.W / 2 + view.ox, cyH = view.H / 2;
-  const lod = lodFor();
-
-  for (const ring of rings) {
-    // Écartement par boîte englobante, quand elle est assez petite pour
-    // que son rayon veuille dire quelque chose.
-    const b = ring.b;
-    if (radius < 180 && Math.max(b[1] - b[0], b[3] - b[2]) < 300) {
-      const rr = Math.hypot(b[1] - b[0], b[3] - b[2]) / 2 + 1;
-      if (angDist((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, centre) - rr > radius) continue;
-    }
-
-    const v = ring.lod[lod];
-    let started = false, prev = 0;
-    for (let i = 0; i < v.length; i += 3) {
-      const x = v[i], y = v[i+1], z = v[i+2];
-      const q0 = r0*x + r3*y + r6*z;
-      const q1 = r1*x + r4*y + r7*z;
-      const q2 = r2*x + r5*y + r8*z;
-      const lam = Math.atan2(q1, q0);
-      const th = Math.asin(M * clamp1(q2));
-      // Le trait passe derrière le méridien opposé : on lève le crayon.
-      const deg = lam * RAD;
-      if (started && Math.abs(deg - prev) > 180) started = false;
-      prev = deg;
-      const X = lam * Math.cos(th) / (M * fyp(th)) * s + cxW;
-      const Y = -fy(th) * s + cyH;
-      if (!started) { ink.moveTo(X, Y); started = true; } else ink.lineTo(X, Y);
-    }
-  }
-  ink.stroke();
-}
-
 // ------------------------------------------------------- les étiquettes
+//  Le chiffre, noir sur la couleur de son pixel ; dessous, le mot. Quand le
+//  piéton approche : au-dessus, le côté où regarder, en gros ; dessous, la
+//  ville. La pastille, elle, ne bouge pas (POUR-ORCA §29 D). Pixels de page.
 
-// Arc dessiné à la main, en gris. Quatre bandes espacées : l'écart doit
-// rester supérieur à l'épaisseur du trait, sinon elles se referment.
-const ARC = ['#14171c', '#474e57', '#7a818b', '#adb4be'];
-const GLYPH = 24;
-const MAX_CALLOUTS = 8;
-
-function arcGlyph(cx, by) {
-  ink.lineCap = 'butt';
-  ink.strokeStyle = 'rgba(255,255,255,0.95)';
-  ink.lineWidth = 13;
-  ink.beginPath(); ink.arc(cx, by, 5.8, Math.PI, 0); ink.stroke();
-  ink.lineWidth = 1.25;
-  for (let i = 0; i < ARC.length; i++) {
-    ink.strokeStyle = ARC[i];
-    ink.beginPath();
-    ink.arc(cx, by, 9.4 - i * 2.5, Math.PI, 0);
-    ink.stroke();
-  }
-}
+const ENCRE = '#14171c', NOIR = '#0d1015';
+const DETAIL = 'Iosevka, ' + FACE;
+const PASTILLE = { w: 62, h: 25, corps: 18, dy: 19, point: 3 };
+const PIETON   = { w: 41, h: 17, corps: 12, dy: 13 };
+const BIAIS = 22, PLAT = 12;               // la flèche : 45°, puis à plat
+const COINS = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
 
 const overlaps = (box, boxes) => {
   for (const b of boxes)
     if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return true;
   return false;
 };
+const dedans = (b, m) => b[0] >= m && b[1] >= m && b[2] <= view.W - m && b[3] <= view.H - m;
 
-/**
- * Une étiquette : chiffre et durée, phrase, lieu. Première des quatre
- * diagonales qui tient sans chevaucher ; sinon false, et elle est abandonnée.
- */
-function drawCallout(x, y, l1, l2, l3, alpha, boxes) {
-  ink.font = `12px ${FACE}`;
-  const t1 = ink.measureText(l1).width;
-  ink.font = `italic 10px ${FACE}`;
-  const w2 = ink.measureText(l2).width;
-  ink.font = `9px ${FACE}`;
-  const w3 = l3 ? ink.measureText(l3).width : 0;
+let glisse = false, tEtiq = 0;
+/** Vrai tant qu'une étiquette glisse : la boucle doit tourner. */
+export const etiqLive = () => glisse;
 
-  const tw = Math.max(t1 + GLYPH, w2, w3), LEAD = 17, BAR = Math.max(62, tw + 8);
-  const TOP = l3 ? 46 : 34;        // la ligne de lieu pousse la boîte d'un cran
-
-  let dx = 1, dy = -1, ok = false;
-  for (const [cx, cy] of [[1,-1], [-1,-1], [1,1], [-1,1]]) {
-    const ex = x + cx * LEAD, bx = ex + cx * BAR, by = y + cy * LEAD;
-    const box = [Math.min(ex, bx) - 4, by - TOP, Math.max(ex, bx) + 4, by + 6];
-    if (box[0] < 6 || box[2] > view.W - 6 || box[1] < 6 || box[3] > view.H - 6) continue;
-    if (overlaps(box, boxes)) continue;
-    dx = cx; dy = cy; boxes.push(box); ok = true; break;
+/** Du point au milieu du côté : 45°, puis l'horizontale. Liseré blanc, puis encre. */
+function fleche(x, y, x0, y0, f) {
+  const yb = Math.round(y0 + f.h / 2), s = x0 + f.w / 2 > x ? 1 : -1, xb = s > 0 ? x0 : x0 + f.w;
+  const xc = s > 0 ? Math.min(xb, x + Math.abs(yb - y)) : Math.max(xb, x - Math.abs(yb - y));
+  ink.lineCap = 'butt'; ink.lineJoin = 'miter';
+  for (const [c, w] of [['rgba(255,255,255,.95)', 4], [ENCRE, 1.5]]) {
+    ink.strokeStyle = c; ink.lineWidth = w;
+    ink.beginPath(); ink.moveTo(x, y); ink.lineTo(xc, yb); ink.lineTo(xb, yb); ink.stroke();
   }
-  if (!ok) return false;
-
-  const ex = x + dx * LEAD, ey = y + dy * LEAD, bx = ex + dx * BAR;
-  ink.globalAlpha = alpha;
-
-  ink.lineCap = 'butt';
-  ink.strokeStyle = 'rgba(20,22,26,0.78)';
-  ink.lineWidth = 1;
-  ink.beginPath();
-  ink.moveTo(x + dx * 4, y + dy * 4);
-  ink.lineTo(ex, ey);
-  ink.lineTo(bx, ey);
-  ink.stroke();
-
-  ink.fillStyle = 'rgba(14,17,22,0.95)';
-  ink.beginPath(); ink.arc(x, y, 2.1, 0, 6.2832); ink.fill();
-
-  ink.textBaseline = 'alphabetic';
-  ink.lineJoin = 'round';
-  const tx = ex + dx * 3;
-  const y1 = ey - (l3 ? 30 : 18), y2 = ey - (l3 ? 18 : 6), y3 = ey - 6;
-
-  // Un halo blanc : le texte doit rester lisible par-dessus une tache.
-  const halo = (txt, px, py) => {
-    ink.strokeStyle = 'rgba(255,255,255,0.95)';
-    ink.lineWidth = 4;
-    ink.strokeText(txt, px, py);
-  };
-
-  ink.font = `12px ${FACE}`;
-  ink.textAlign = dx > 0 ? 'left' : 'right';
-  arcGlyph(dx > 0 ? tx + 11 : tx - t1 - 12, y1);
-  const lx = dx > 0 ? tx + GLYPH : tx;
-  halo(l1, lx, y1);
-  ink.fillStyle = '#0d1015';
-  ink.fillText(l1, lx, y1);
-
-  ink.font = `italic 10px ${FACE}`;
-  halo(l2, tx, y2);
-  ink.fillStyle = '#565d66';
-  ink.fillText(l2, tx, y2);
-
-  if (l3) {
-    ink.font = `9px ${FACE}`;
-    halo(l3, tx, y3);
-    ink.fillStyle = '#8c939d';
-    ink.fillText(l3, tx, y3);
+  for (const [c, r] of [['#fff', f.point + 1.5], [ENCRE, f.point]]) {
+    ink.fillStyle = c;
+    ink.beginPath(); ink.arc(x, y, r, 0, 6.2832); ink.fill();
   }
-
-  ink.globalAlpha = 1;
-  return true;
 }
 
+/** Le rectangle et son chiffre. */
+function pastille(x, y, f, num) {
+  ink.fillStyle = fondDe(num / 100); ink.fillRect(x, y, f.w, f.h);
+  ink.strokeStyle = ENCRE; ink.lineWidth = 1; ink.lineJoin = 'miter';
+  ink.strokeRect(x + .5, y + .5, f.w - 1, f.h - 1);
+  ink.fillStyle = NOIR; ink.font = `${f.corps}px ${FACE}`;
+  ink.textAlign = 'center'; ink.textBaseline = 'alphabetic';
+  ink.fillText(num + '%', x + f.w / 2, y + f.dy);
+}
+
+// Les lignes autour de la pastille. Un morceau : { ic, t, gras, gros }, ic = 'cap',
+// 'heure', 'lieu' ou rien.
+const CAP = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+
+/** Arrondie à 5 min ; au-delà de 90 min, à 10. */
+function duree(m) {
+  m = m < 90 ? Math.max(5, Math.round(m / 5) * 5) : Math.round(m / 10) * 10;
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '');
+}
+
+/** Au-dessus et dessous. L'étiquette fermée n'a que son mot ; l'heure, au zoom maximum seulement. */
+function autour(z) {
+  const haut = [], bas = [[{ t: motDe(z.num), gras: 1 }]], ville = z.ouv && cityLine(z.tlon, z.tlat, view.zoom);
+  if (z.ouv && z.dir != null) {
+    haut.push({ ic: 'cap', t: CAP[z.dir], gras: 1, gros: 1 });
+    if (z.min != null && view.zoom > ZMAX * 0.95) haut.push({ ic: 'heure', t: duree(z.min), gras: 1, gros: 1 });
+  }
+  if (ville) bas.push([{ ic: 'lieu', t: ville[0] }, { t: ville[1], gras: 1 }]);
+  return { haut, bas };
+}
+
+const police = q => { ink.font = `${q.gras ? 'bold ' : ''}${q.gros ? 19 : 13}px ${DETAIL}`; };
+const retrait = q => (!q.ic ? 0 : q.gros ? 20 : 14);
+const large = L => L.reduce((a, q, i) => { police(q); return a + retrait(q) + ink.measureText(q.t).width + (i ? 7 : 0); }, 0);
+
+/** Un texte cerné de blanc : il se lit sur la tache comme au-delà de la Terre. */
+function ecrit(t, x, y) {
+  ink.strokeStyle = '#fff'; ink.lineWidth = 4; ink.lineJoin = 'round'; ink.fillStyle = NOIR;
+  ink.strokeText(t, x, y); ink.fillText(t, x, y);
+}
+
+/** Une ligne, à partir de x. `dir` : où pointe la flèche. */
+function ligne(L, x, y, dir) {
+  ink.textAlign = 'left'; ink.textBaseline = 'alphabetic';
+  for (const q of L) {
+    if (q.ic) {
+      const k = q.gros ? 1.45 : 1;
+      ink.save(); ink.translate(x + 5 * k, y - (q.gros ? 6.5 : 4)); ink.scale(k, k);
+      ink.fillStyle = '#fff'; ink.beginPath(); ink.arc(0, 0, 7, 0, 6.2832); ink.fill();
+      ink.strokeStyle = ink.fillStyle = ENCRE; ink.lineWidth = 1.5; ink.lineCap = ink.lineJoin = 'round';
+      ink.beginPath();
+      if (q.ic === 'cap') {
+        ink.rotate(dir * Math.PI / 4);
+        ink.moveTo(0, 5); ink.lineTo(0, -5); ink.moveTo(-3.5, -1.5); ink.lineTo(0, -5); ink.lineTo(3.5, -1.5); ink.stroke();
+      } else if (q.ic === 'heure') {
+        ink.arc(0, 0, 4.6, 0, 6.2832); ink.moveTo(0, -2.6); ink.lineTo(0, 0); ink.lineTo(2, 1); ink.stroke();
+      } else {
+        ink.arc(0, -1.5, 3.4, Math.PI * .85, Math.PI * .15); ink.lineTo(0, 5); ink.closePath(); ink.stroke();
+        ink.beginPath(); ink.arc(0, -1.6, 1, 0, 6.2832); ink.fill();
+      }
+      ink.restore();
+    }
+    police(q); ecrit(q.t, x + retrait(q), y);
+    x += retrait(q) + ink.measureText(q.t).width + 7;
+  }
+}
+
+/** L'emprise de l'étiquette entière pour un coin, si elle tient ; sinon null. */
+function tient(z, c, boxes) {
+  const x = c[0] > 0 ? z.X + BIAIS + PLAT : z.X - BIAIS - PLAT - PASTILLE.w, y = z.Y + c[1] * BIAIS - PASTILLE.h / 2;
+  const { haut, bas } = autour(z), w = Math.max(PASTILLE.w, large(haut), ...bas.map(large));
+  const x0 = c[0] > 0 ? x : x + PASTILLE.w - w;
+  const b = [x0 - 5, y - 5 - (haut.length ? 22 : 0), x0 + w + 5, y + PASTILLE.h + 3 + 16 * bas.length];
+  return dedans(b, 4) && !overlaps(b, boxes) ? { x, y, b } : null;
+}
+
+/** L'écart de la pastille à son point rejoint (ox, oy) en douceur. */
+function suit(o, ox, oy, doux) {
+  if (o.dx == null) { o.dx = ox; o.dy = oy; return; }
+  o.dx += (ox - o.dx) * doux; o.dy += (oy - o.dy) * doux;
+  if (Math.abs(ox - o.dx) + Math.abs(oy - o.dy) > 0.3) glisse = true; else { o.dx = ox; o.dy = oy; }
+}
+
+/** Le point glisse vers sa cible ; false s'il n'est pas à l'écran. */
+function place(o, Rt, doux) {
+  const dl = wrap180(o.tlon - o.lon), da = o.tlat - o.lat;
+  if (Math.abs(dl) + Math.abs(da) > 0.02) { o.lon = wrap180(o.lon + dl * doux); o.lat += da * doux; glisse = true; }
+  else { o.lon = o.tlon; o.lat = o.tlat; }
+  const f = flatten(Rt, geoVec(o.lon, o.lat));
+  o.X = Math.abs(f[2]) > 179.1 ? -999 : sx(f[0]); o.Y = sy(f[1]);
+  return o.X >= 0 && o.X <= view.W && o.Y >= 0 && o.Y <= view.H;
+}
+
+/** Rend les étiquettes écrites. */
 function drawCallouts(boxes, Rt) {
-  const all = [];
-  for (const z of zones)
-    for (const pt of z.pts) {
-      if (pt.on < 0.05 || !pt.est) continue;
-      const f = flatten(Rt, geoVec(pt.lon, pt.lat));
-      if (Math.abs(f[2]) > 179.1) continue;         // derrière la coupure
-      const X = sx(f[0]), Y = sy(f[1]);
-      if (X < -40 || X > view.W + 40 || Y < -40 || Y > view.H + 40) continue;
-      all.push({ X, Y, a: z.a * pt.on, e: pt.est, ph: pt.phrase,
-                 lon: pt.lon, lat: pt.lat });
-    }
-  all.sort((a, b) => b.e.v - a.e.v);
-
-  let n = 0;
-  for (const c of all) {
-    if (n >= MAX_CALLOUTS) break;
-    // Trop près d'une boîte occupée : on n'essaie même pas.
-    let near = false;
-    for (const b of boxes) {
-      const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-      if (Math.hypot(cx - c.X, cy - c.Y) < 96) { near = true; break; }
-    }
-    if (near) continue;
-
-    const pct = Math.round(c.e.v * 100) + ' %';
-    const dur = c.e.min == null ? ''
-      : c.e.min >= 90 ? '  ·  ' + Math.round(c.e.min / 60 * 10) / 10 + ' h'
-      : '  ·  ' + Math.round(c.e.min) + ' min';
-
-    if (drawCallout(c.X, c.Y, pct + dur, c.ph,
-                    placeLine(c.lon, c.lat, view.zoom), c.a, boxes)) n++;
+  const now = performance.now(), doux = 1 - Math.exp(-Math.min(0.1, (now - tEtiq) / 1000) * 9);
+  tEtiq = now; glisse = false;
+  const libre = boxes.slice(1);                   // tout, sauf le piéton
+  const mis = [];
+  for (const z of zones) {                        // par ancienneté : l'ordre ne change pas
+    const vu = place(z, Rt, doux);
+    if (!vu || !z.num) continue;
+    if (overlaps([z.X, z.Y, z.X, z.Y], libre)) continue;          // le point est caché
+    // Le coin choisi est gardé tant qu'il tient ; au besoin, par-dessus le piéton.
+    let c = z.coin, t = c && tient(z, c, boxes);
+    if (!t) for (const d of COINS) if ((t = tient(z, d, boxes))) { c = d; break; }
+    if (!t && z.coin) { c = z.coin; t = tient(z, c, libre); }
+    if (!t) { z.coin = null; z.dx = null; continue; }
+    z.coin = c;
+    boxes.push(t.b); libre.push(t.b);
+    suit(z, t.x - z.X, t.y - z.Y, doux);
+    mis.push(z);
   }
+  for (const z of mis) etiquette(z, boxes);
+  ink.globalAlpha = 1;
+  return mis;
 }
 
+function etiquette(z, boxes) {
+  const x = Math.round(z.X), y = Math.round(z.Y), x0 = Math.round(z.X + z.dx), y0 = Math.round(z.Y + z.dy), s = z.coin[0];
+  boxes.push([x - 8, y - 8, x + 8, y + 8]);
+  ink.globalAlpha = z.a;
+  fleche(x, y, x0, y0, PASTILLE);
+  pastille(x0, y0, PASTILLE, z.num);
+  const { haut, bas } = autour(z), bord = L => (s > 0 ? x0 : x0 + PASTILLE.w - large(L));
+  ligne(haut, bord(haut), y0 - 6, z.dir);
+  bas.forEach((L, i) => ligne(L, bord(L), y0 + PASTILLE.h + 14 + 16 * i));
+}
 
-// ----------------------------------------------------- les hauts lieux
-// Muets de loin, ils disent leur nom en s'approchant, puis la croyance.
+/** Le chiffre du piéton, sous ses pieds, et son mot ; dans le couloir seulement. Suit chaque image. */
+const piedsY = () => Math.round(view.H / 2 + 8 * view.look.icon / GLYPH_PX);
+function drawHere(cx, num) {
+  const x = Math.round(cx - PIETON.w / 2), y = piedsY();
+  pastille(x, y, PIETON, num);
+  police({ gras: 1 }); ink.textAlign = 'center';
+  ecrit(motDe(num), x + PIETON.w / 2, y + PIETON.h + 14);
+}
 
-const LEG_NAME_ZOOM = 2.5;
-const LEG_SAY_ZOOM  = 5;
+// --------------------------------------------------------- les signes
+// Où il y a quelque chose à lire (POUR-ORCA §19). Le texte est dans la boîte
+// (src/boite.js) ; ici, seulement le point qui la signale, sous tout le reste.
 
 // Taille de référence du glyphe ; tout, traits compris, est mis à
 // l'échelle par `view.look.icon`.
 const GLYPH_PX = 15;
+const ICON0 = 20;              // view.look.icon à ICÔNES d'usine (58 %) : l'échelle 1 des signes
 
-// Les six couleurs du petit arc (son). Les grains et le trait prennent
-// celles du proto 1.2, fondues de l'une à l'autre.
-const BANDS = ['#e23b3b', '#f08a24', '#f2c53d', '#47a95f', '#3a7bd5', '#7a4cc4'];
+// Les six couleurs de l'arc, fondues de l'une à l'autre.
 const ARC6 = [[232, 66, 59], [243, 154, 43], [242, 212, 58], [73, 179, 91], [47, 127, 208], [122, 75, 176]];
 
 /** t de 0 (rouge) à 1 (violet), fondu entre les six. */
 export function arcColour(t) {
-  const x = Math.min(1, Math.max(0, t)) * 5, i = Math.min(4, Math.floor(x)), f = x - i;
-  const a = ARC6[i], b = ARC6[i + 1];
-  return `rgb(${a[0] + (b[0] - a[0]) * f | 0},${a[1] + (b[1] - a[1]) * f | 0},${a[2] + (b[2] - a[2]) * f | 0})`;
+  const x = Math.min(1, Math.max(0, t)) * 5, i = Math.min(4, Math.floor(x));
+  return fondu(ARC6[i], ARC6[i + 1], x - i);
 }
+const fondu = (a, b, f) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f))})`;
 
-// LES GRAINS (POUR-ORCA §9). Chaque haut lieu visible en émet au hasard :
-// carrés alignés sur les pixels, partis dans tous les sens, freinés, qui
-// apparaissent et s'éteignent en douceur. Décalages en px d'écran.
-const ICON0 = 20;              // view.look.icon à ICÔNES d'usine (58 %) : r12.taille y vaut
-const grains = new Map();      // haut lieu -> [{x, y, vx, vy, b, life, c}]
-let grainAt = 0, grainDt = 0;  // horloge des grains, en s
+// Celles de la planche signes-reference, plus vives : elles se lisent en tout petit.
+const VIVES = [[255, 75, 62], [255, 159, 28], [255, 214, 10], [46, 194, 126], [47, 134, 255], [138, 79, 255]];
+export const ease = x => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
+/** Un tirage fixe de 0 à 1 : chaque lieu a son décalage, chaque carré son tour. */
+export const hsh = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 
-/** Vrai tant qu'il y a des grains à faire vivre : la boucle doit tourner. */
-export const grainsLive = () => grains.size > 0;
-
-function drawGrains(l, X, Y, now) {
-  const S = r12.taille * view.look.icon / ICON0;
-  let a = grains.get(l);
-  if (!a) grains.set(l, a = []);
-  if (Math.random() < r12.cadence * grainDt) {
-    const t = Math.random() * 6.2832, sp = r12.vitesse * (0.4 + Math.random() * 0.6), r = Math.random() * S * 1.5;
-    a.push({ x: Math.cos(t) * r, y: Math.sin(t) * r, vx: Math.cos(t) * sp, vy: Math.sin(t) * sp,
-             b: now, life: r12.vie * (0.6 + Math.random() * 0.8), c: arcColour(Math.random()) });
-  }
-  let n = 0;
-  for (const p of a) {
-    const f = (now - p.b) / p.life;
-    if (f >= 1) continue;
-    a[n++] = p;
-    p.x += p.vx * grainDt; p.y += p.vy * grainDt; p.vx *= 1 - 0.6 * grainDt;
-    const sz = S * (1 - 0.45 * f);
-    ink.globalAlpha = Math.pow(Math.sin(Math.PI * f), 0.7);
-    ink.fillStyle = p.c;
-    ink.fillRect(Math.round(X + p.x - sz / 2), Math.round(Y + p.y - sz / 2), Math.ceil(sz), Math.ceil(sz));
-  }
-  a.length = n;
+/** Une légende : un rond cerné de noir et son halo ; il respire, et passe d'une couleur à l'autre. */
+function veille(x, y, s, t, i) {
+  const u = t / r12.couleur + hsh(i, 5) * 6, k = Math.floor(u) % 6;
+  const z = 0.5 + 0.5 * Math.sin(6.2832 * (t / r12.souffle + hsh(i, 6)));
+  ink.fillStyle = fondu(VIVES[k], VIVES[(k + 1) % 6], ease((u % 1 - 0.6) / 0.4));
+  ink.globalAlpha = 0.22 + 0.1 * z;
+  ink.beginPath(); ink.arc(x, y, (8 + 4 * z) * s, 0, 7); ink.fill();
   ink.globalAlpha = 1;
+  ink.lineWidth = 1.25 * s; ink.strokeStyle = '#14161a';
+  ink.beginPath(); ink.arc(x, y, (4.2 + 0.6 * z) * s, 0, 7); ink.fill(); ink.stroke();
 }
 
-// PRÈS D'UN HAUT LIEU (POUR-ORCA §9). Le plus proche du piéton, à moins de
-// `r12.portee` fois son rayon, dit son nom, sa phrase et sa source (la frappe) ;
-// il émet des anneaux à six bandes.
+/** Une photo : un anneau blanc cerné de noir, immobile. */
+function anneau(x, y, s) {
+  ink.fillStyle = '#fff';
+  ink.beginPath(); ink.arc(x, y, 6.6 * s, 0, 7); ink.fill();
+  ink.strokeStyle = '#14161a'; ink.lineWidth = 2 * s;
+  ink.beginPath(); ink.arc(x, y, 5.4 * s, 0, 7); ink.stroke();
+}
+
+// PRÈS D'UN LIEU DE CROYANCE : le plus proche du piéton, à moins de `r12.portee`
+// fois la portée d'une légende, émet des anneaux à six bandes.
 const halos = [];              // { l, b } : le lieu, la naissance en s
-let haloWait = 0;
+let haloWait = 0, signeAt = 0, signes = false;
 
 /** Vrai tant qu'un anneau grandit : la boucle doit tourner. */
 export const halosLive = () => halos.length > 0;
+/** Vrai s'il y a un signe qui respire à l'écran : dix images par seconde suffisent. */
+export const signesLive = () => signes;
 
-/** Le haut lieu le plus proche du piéton et sa proximité, de 1 au centre à 0.
- *  Des cordes et non des angles, comme `legendAtVec` (sky.js). */
-function nearest() {
+/** Le lieu de croyance le plus proche du piéton et sa proximité, de 1 au centre à 0.
+ *  Des cordes et non des angles : l'écart est sous le pixel. */
+export function nearest() {
   const g = centreVec();
+  const far = r12.portee * view.look.portee * DEG;
   let best = null, bp = 0;
   for (const l of LEGEND_POINTS) {
-    const p = 1 - Math.hypot(g[0] - l.v[0], g[1] - l.v[1], g[2] - l.v[2]) / (r12.portee * Math.sqrt(l.q));
+    const p = 1 - Math.hypot(g[0] - l.v[0], g[1] - l.v[1], g[2] - l.v[2]) / far;
     if (p > bp) { bp = p; best = l; }
   }
   return [best, bp];
@@ -382,126 +312,30 @@ function drawHalos(Rt, now) {
   ink.globalAlpha = 1;
 }
 
-function wrapText(t, max) {
-  const out = [];
-  let line = '';
-  for (const w of t.split(' ')) {
-    const tt = line ? line + ' ' + w : w;
-    if (ink.measureText(tt).width > max && line) { out.push(line); line = w; } else line = tt;
-  }
-  out.push(line);
-  return out;
-}
-
-// La frappe (DECISIONS §13) : le nom puis la phrase s'écrivent lettre à lettre,
-// et s'effacent quatre fois plus vite en partant ; un autre lieu attend que
-// l'ancien soit effacé.
-const tw = { l: null, n: 0 };
-
-/** Vrai tant qu'un texte de haut lieu est à l'écran : la boucle doit tourner. */
-export const typeLive = () => tw.l !== null;
-
-function drawNear(near, p, Rt, boxes, dt, now) {
-  const v = r12.frappe;
-  if (p > 0 && near === tw.l) tw.n += dt * v;
-  else if (p > 0 && !tw.l) { tw.l = near; tw.n = 0; }
-  else if (tw.l) { tw.n -= dt * v * 4; if (tw.n <= 0) { tw.l = p > 0 ? near : null; tw.n = 0; } }
-  const l = tw.l;
-  if (!l) return;
-  const full = l.nom.length + 1 + l.dit.length;
-  tw.n = Math.min(full + 12, tw.n);
-  const q = flatten(Rt, l.v);
-  if (Math.abs(q[2]) > 179.1) return;
-  const n = Math.floor(tw.n), done = n >= full;
-  const sz = r12.nom, sp = 13;
-  const x = Math.min(view.W - 340, sx(q[0]) + 18), y = Math.max(sz + 4, sy(q[1]) - 48);
-  const say = (t, X, Y) => { ink.strokeText(t, X, Y); ink.fillText(t, X, Y); };
-  ink.textAlign = 'left'; ink.textBaseline = 'alphabetic';
-  ink.lineWidth = 4; ink.lineJoin = 'round';
-  ink.strokeStyle = 'rgba(244,243,239,0.92)';   // liseré papier : lisible sur les terres
-  ink.fillStyle = K;
-  ink.font = `400 ${sz}px ${FACE}`;
-  const name = l.nom.slice(0, n);
-  say(name, x, y);
-  let cx = x + ink.measureText(name).width, cy = y, ch = sz;
-  ink.font = `400 ${sp}px ${FACE}`;
-  const phr = l.dit.slice(0, Math.max(0, n - l.nom.length - 1));
-  const lines = phr ? wrapText(phr, 300) : [];
-  lines.forEach((t, i) => {
-    cy = y + sp * 1.7 + i * sp * 1.3; say(t, x, cy);
-    cx = x + ink.measureText(t).width; ch = sp;
-  });
-  if (!done || Math.floor(now * 2) % 2) ink.fillRect(cx + 2, cy - ch * 0.75, 1.5, ch * 0.85);   // le curseur
-  let ys = cy;
-  if (done) {
-    ink.font = `400 11px ${FACE}`;
-    ink.fillStyle = '#8a8984';
-    ys = y + sp * 1.7 + lines.length * sp * 1.3 + 4;
-    say('Source : ' + (l.src ? l.src.qui : '(sans source)'), x, ys);
-  }
-  boxes.push([x - 4, y - sz, x + 304, ys + 4]);   // les villes, tracées après, s'écartent
-}
-
-function drawLegends(boxes, Rt) {
-  const say = view.zoom >= LEG_SAY_ZOOM;
-  const named = view.zoom >= LEG_NAME_ZOOM;
-  const now = performance.now() / 1000;
-  grainDt = Math.min(0.05, now - grainAt);
-  grainAt = now;
-  const before = new Set(grains.keys());
-  const gk = view.look.icon / GLYPH_PX;       // l'encombrement suit le glyphe
+/** Les signes à l'écran ; rend leurs emprises, dont les villes s'écartent. */
+function drawSignes(Rt, ouvert) {
+  const now = performance.now() / 1000, dt = Math.min(0.05, now - signeAt);
+  signeAt = now;
   const [near, p] = nearest();
   if (p > 0) {
-    haloWait += grainDt;
+    haloWait += dt;
     if (haloWait >= 1 / (0.3 + p * r12.anneaux)) { haloWait = 0; halos.push({ l: near, b: now }); }
   } else haloWait = 0;
   drawHalos(Rt, now);
 
-  ink.textAlign = 'left';
-  ink.textBaseline = 'alphabetic';
-
-  for (const l of LEGEND_POINTS) {
-    const f = flatten(Rt, l.v);
-    if (Math.abs(f[2]) > 179.1) continue;
-    const X = sx(f[0]), Y = sy(f[1]);
-    if (X < 14 * gk || X > view.W - 14 * gk || Y < 16 * gk || Y > view.H - 10 * gk) continue;
-
-    ink.font = `10px ${FACE}`;
-    const wn = named ? ink.measureText(l.nom).width : 0;
-    ink.font = `italic 10px ${FACE}`;
-    const wd = say ? ink.measureText(l.dit).width : 0;
-
-    // Le piéton passe SUR le haut lieu, comme sur un calque : ni décalage ni
-    // recul. La boîte du réticule (boxes[0]) est donc ignorée ici.
-    const tw = Math.max(wn, wd);
-    const box = [X - 13 * gk, Y - 12 * gk,
-                 X + 13 * gk + (tw ? tw + 6 : 0),
-                 Y + 12 * gk + (say ? 10 : 0)];
-    if (overlaps(box, boxes.slice(1))) continue;
-    boxes.push(box);
-
-    drawGrains(l, X, Y, grainAt);
-    before.delete(l);
-
-    if (!named || (p > 0 && l === near)) continue;   // celui-là parle plus gros, plus bas
-    const tx = X + 17 * gk;
-    ink.strokeStyle = 'rgba(255,255,255,0.95)';
-
-    ink.font = `10px ${FACE}`;
-    ink.lineWidth = 4;
-    ink.strokeText(l.nom, tx, Y + 3);
-    ink.fillStyle = '#4b525b';
-    ink.fillText(l.nom, tx, Y + 3);
-
-    if (!say) continue;
-    ink.font = `italic 10px ${FACE}`;
-    ink.lineWidth = 4;
-    ink.strokeText(l.dit, tx, Y + 15);
-    ink.fillStyle = '#565d66';
-    ink.fillText(l.dit, tx, Y + 15);
-  }
-  for (const l of before) grains.delete(l);       // hors de vue : plus de grains
-  drawNear(near, p, Rt, boxes, grainDt, now);
+  const out = [];
+  signes = false;
+  const pose = (q, i) => {
+    const f = flatten(Rt, q.v);
+    if (Math.abs(f[2]) > 179.1) return;
+    const X = sx(f[0]), Y = sy(f[1]), s = view.look.icon / ICON0 * (q === ouvert ? 1.25 : 1), m = 12 * s;
+    if (X < -m || X > view.W + m || Y < -m || Y > view.H + m) return;
+    if (i < 0) anneau(X, Y, s); else { veille(X, Y, s, now, i); signes = true; }
+    out.push([X - m, Y - m, X + m, Y + m]);
+  };
+  LEGEND_POINTS.forEach(pose);
+  for (const q of PHOTOS) pose(q, -1);
+  return out;
 }
 
 // ---------------------------------------------------------- les villes
@@ -936,7 +770,7 @@ let trKey = '', trLast = null;
 function drawTraits(Rt) {
   if (!view.traits.length) return;
   const { W, H, dpr } = view, last = view.traits[view.traits.length - 1];
-  const key = [...view.R, view.zoom, W, H, view.ox, dpr, view.traits.length,
+  const key = [view.lon, view.cy, view.zoom, W, H, view.ox, dpr, view.traits.length,
                last.pts.length, r12.trait, r12.tour].join();
   if (key !== trKey || last !== trLast) {     // `last` : MAISON a pu tout effacer
     trKey = key; trLast = last;
@@ -956,49 +790,8 @@ const WALKER_SCALE = 1.25;
 /** Du sommet de la tête au sol, en unités de la figure. */
 const WALKER_H = -(WALKER_HEAD[1] - WALKER_HEAD[2]);
 
-// LA FLÈCHE tourne autour du piéton et dit où l'on va, au cap de
-// `gait.angle`. Absente avant le premier pas ; garde ensuite le dernier cap.
-function drawArrow(cx, cy, S) {
-  if (!gait.moved) return;
-  // gait.angle est le cap de la TÊTE, opposé au déplacement : (−sin, cos).
-  const a = gait.angle, ux = -Math.sin(a), uy = Math.cos(a);
-  const ox = cx, oy = cy - S / 2;               // le milieu de la figure
-  const r = S * 0.85, L = S * 0.32, W = S * 0.22;
-  const tx = ox + ux * (r + L / 2), ty = oy + uy * (r + L / 2);
-  const bx = ox + ux * (r - L / 2), by = oy + uy * (r - L / 2);
-  ink.beginPath();
-  ink.moveTo(tx, ty);
-  ink.lineTo(bx - uy * W, by + ux * W);
-  ink.lineTo(bx + uy * W, by - ux * W);
-  ink.closePath();
-  ink.lineJoin = 'round';
-  ink.strokeStyle = 'rgba(255,255,255,0.95)';
-  ink.lineWidth = Math.max(2, S * 0.12);
-  ink.stroke();
-  ink.fillStyle = 'rgba(20,22,26,0.78)';
-  ink.fill();
-}
-
-// LE PETIT ARC autour du point : six anneaux, rouge dehors, dont chacune
-// s'allume avec sa note (src/son.js). Il rend les notes lisibles.
-function drawArc(cx, cy, k) {
-  ink.lineWidth = 1.8 * k;
-  for (let i = 0; i < 6; i++) {
-    const a = arcLevel(i);
-    if (a < 0.01) continue;
-    ink.globalAlpha = a;
-    ink.strokeStyle = BANDS[i];
-    ink.beginPath();
-    ink.arc(cx, cy, (20 - i * 2.2) * k, 0, 6.2832);
-    ink.stroke();
-  }
-  ink.globalAlpha = 1;
-}
-
 function drawReticle(cx, cy) {
   const k = view.look.icon / GLYPH_PX;
-  drawArc(cx, cy, k);
-
   // Un point, sans croix : il marque l'endroit exact sans occuper de direction.
   ink.beginPath();
   ink.arc(cx, cy, 2.4 * k, 0, 6.2832);
@@ -1012,44 +805,46 @@ function drawReticle(cx, cy) {
                             : `hsl(${Math.round(d * 360)} 78% 44%)`;
   ink.fill();
 
-  // Le piéton fait un quart de plus que les autres icônes ; sa flèche le suit.
+  // Le piéton fait un quart de plus que les autres icônes.
   const S = view.look.icon * WALKER_SCALE;
   drawWalker(cx, cy, S / WALKER_H, gait.phase);
-  drawArrow(cx, cy, S);
 }
 
 // --------------------------------------------------------------- la passe
 
-export function trace(centre) {
+/** `ouvert` : le lieu ou la photo dont la boîte est ouverte ; son signe grossit. */
+export function trace(centre, ouvert) {
   const { W, H } = view;
   ink.clearRect(0, 0, W, H);
 
   // Les coupures de l'admin, une par poste — pour savoir lequel coûte.
   const cut = view.cut;
-  if (cut.ink) { grains.clear(); return; }
+  if (cut.ink) return;
 
   const Rt = matT(view.R);
-  if (view.coasts === 'encre') {
-    const lw = coastWidth();
-    const radius = visibleRadius();
-    drawRings(COAST.coast, radius, centre, Rt, lw, 0.92);
-    drawRings(COAST.lakes, radius, centre, Rt, lw * 0.8, 0.5);
-  }
+  // Le bord de la Terre ; au-delà, du blanc.
+  bordDuMonde(ink);
+  ink.strokeStyle = 'rgba(13,16,21,.45)'; ink.lineWidth = 1; ink.stroke();
 
   // Les traits, puis le repère SOUS le piéton : le piéton se tient dessus.
   drawTraits(Rt);
   drawReperes(Rt);
+  const signs = drawSignes(Rt, ouvert);
 
   const cx = W / 2 + view.ox, cy = H / 2;
 
-  // Emprise du réticule : un carré centré, la flèche pouvant tourner tout autour.
-  const rk = view.look.icon / GLYPH_PX;
+  // Emprise du piéton, avec son chiffre et son mot.
+  const rk = view.look.icon / GLYPH_PX, num = Math.round(valueAt(...centre) * 100);
   const boxes = [
-    [cx - 24 * rk, cy - 24 * rk, cx + 24 * rk, cy + 24 * rk]
+    [cx - 24 * rk, cy - 28 * rk, cx + 24 * rk, piedsY() + PIETON.h + 20],
+    ...fixes                                      // le panneau, les commandes
   ];
-  if (railBox) boxes.push(railBox);               // le panneau
-  if (!cut.callouts) drawCallouts(boxes, Rt);
-  drawLegends(boxes, Rt);
-  drawReticle(cx, cy);                            // le piéton passe au-dessus des hauts lieux
+  const ecrites = cut.callouts ? [] : drawCallouts(boxes, Rt);
+  // Une étiquette dit déjà ce pixel, ou le même chiffre tout près : le piéton se tait.
+  const ici = String(pixSous(...centre)), dite = ecrites.some(z => z.a > 0.5
+    && (String(pixSous(z.tlon, z.tlat)) === ici || (z.num === num && Math.hypot(z.X - cx, z.Y - cy) < 40)));
+  drawReticle(cx, cy);
+  if (!dite && dansCouloir()) drawHere(cx, num);
+  boxes.push(...signs);
   if (!cut.places) drawPlaces(boxes, Rt);
 }

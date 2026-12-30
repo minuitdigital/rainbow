@@ -21,13 +21,14 @@
   }
 </script>
 
-<!-- Deux calques superposés : la carte, calculée par le processeur
-     graphique, et l'encre, tracée en 2D par-dessus. -->
+<!-- Trois calques superposés : le fond, calculé par le processeur
+     graphique ; la tache, en multiplication ; et l'encre par-dessus. -->
 <canvas id="gl" class="layer"></canvas>
+<canvas id="tache" class="layer"></canvas>
 <canvas id="ink" class="layer"></canvas>
 
 <!-- =====================================================================
-     LE PANNEAU. Quatre registres à droite, un registre par tâche. Tout ce
+     LE PANNEAU. Des registres à droite, un registre par tâche. Tout ce
      qu'ils affichent décrit LE RÉTICULE (le centre de l'écran). Rempli par
      src/panel.js.
      ===================================================================== -->
@@ -53,7 +54,7 @@
           <!-- La même figure que le réticule, en pose de repos (sur la
                carte elle marche : walkerGait() dans src/ink.js). -->
           <svg class="walker" viewBox="-7.4 -23 14.8 24" aria-hidden="true">
-            <g fill="currentColor" stroke="currentColor"
+            <g id="pieton" fill="currentColor" stroke="currentColor"
                stroke-linecap="round" stroke-linejoin="round">
               <path d="M-1.7 -16.2 L-4.2 -11.2" fill="none" stroke-width="2"/>
               <path d="M1.7 -16.2 L4.6 -11.8"   fill="none" stroke-width="2"/>
@@ -68,22 +69,107 @@
         <span id="f-clock">—</span>
       </div>
 
-      <!-- Le chiffre du titre est la hauteur du soleil. L'échelle se
-           recadre sur la courbe, en gardant toujours 0–42° dans le champ. -->
-      <div class="sub short">
-        <div class="head"><span>héliodon</span><em id="h-sun">—</em></div>
-        <canvas class="plot" id="p-sun"></canvas>
-        <p class="leg-s"><b>S</b> — la porte, de 0° à 42°</p>
-      </div>
+    </div>
+  </section>
 
+  <!-- ===================================================== LA CARTE -->
+  <!-- Ce qu'on voit, en quelques lignes (TEXTES.md §1). Pas sur le tableau. -->
+  <section class="box" id="box-carte">
+    <div class="head"><span>la carte</span>
+      <button type="button" id="pli-carte" aria-expanded="true" aria-controls="corps-carte" aria-label="Replier">−</button></div>
+    <div class="body" id="corps-carte">
+      <p>Les endroits où un arc-en-ciel est sur le point de paraître, d'après la météo, les légendes et la chance.</p>
+      <div class="echelle" id="echelle" aria-hidden="true"></div>
+      <div class="mots"><span>À peine…</span><span>J'en suis sûr !</span></div>
+      <dl>
+        <dt><svg width="14" height="18" viewBox="-7.4 -23 14.8 24" color="#14161a"><use href="#pieton"/></svg></dt>
+        <dd>C'est vous. Zoomez : les carrés deviennent plus fins.</dd>
+        <dt><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="#2ec27e" opacity=".3"/><circle cx="9" cy="9" r="4.5" fill="#2ec27e" stroke="#0d1015" stroke-width="1.4"/></svg></dt>
+        <dd>Un lieu de croyance. Il dit sa légende quand on s'approche.</dd>
+        <dt><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="5" fill="#fff" stroke="#0d1015" stroke-width="1.8"/></svg></dt>
+        <dd>Une photo d'arc. Arrêtez-vous dessus.</dd>
+      </dl>
+      <p class="titre-etiq">Sur une étiquette</p>
+      <dl class="etiq">
+        <dt><b>71%</b></dt>
+        <dd>La chance de trouver un arc, ici et maintenant.</dd>
+        <dt><svg width="18" height="18" viewBox="-7 -7 14 14" fill="none" stroke="#14161a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(45)" d="M0 5V-5M-3.5 -1.5L0 -5L3.5 -1.5"/></svg><b class="nu">NE</b></dt>
+        <dd>De quel côté regarder : dos au soleil.</dd>
+        <dt><svg width="18" height="18" viewBox="-7 -7 14 14" fill="none" stroke="#14161a" stroke-width="1.5" stroke-linecap="round"><circle r="4.8"/><path d="M0 -2.6V0L2 1"/></svg></dt>
+        <dd>Le temps qu'il reste avant que le soleil soit trop haut ou trop bas. Au zoom maximum.</dd>
+      </dl>
+      <p>La carte estime. Elle ne prédit pas.</p>
+    </div>
+  </section>
+
+  <!-- ===================================================== L'HÉLIODON -->
+  <!-- Le ciel de l'instant, au piéton (planche heliodon-reference). Trois
+       glyphes à droite, un seul visible : arc possible, soleil trop haut,
+       soleil couché. Rempli par src/panel.js, `showHeliodon`. -->
+  <section class="box" id="box-hel">
+    <div class="head">
+      <span>héliodon</span>
+      <span class="head-btns">
+        <em id="h-sun">—</em>
+        <button type="button" id="hel-aide" aria-label="Ce que montre l'héliodon" title="Ce que montre l'héliodon">?</button>
+        <button type="button" id="pli-hel" aria-expanded="true" aria-controls="corps-hel" aria-label="Replier">−</button>
+      </span>
+    </div>
+    <div id="corps-hel">
+      <svg id="hel" data-ciel="couche" viewBox="0 0 300 184" fill="none" stroke="#14161a" stroke-width="1.25" role="img" aria-labelledby="hel-g hel-d">
+        <text id="hel-g" x="10" y="24" font-size="12">—</text>
+        <text id="hel-d" x="290" y="24" font-size="10" text-anchor="end">—</text>
+        <g class="porte" id="hel-porte" stroke="none"></g>
+        <path d="M45.7 81.1A100 100 0 0 1 120 48" stroke="#9aa1aa" stroke-dasharray="1.5 3.5"/>
+        <text x="39.7" y="77.1" font-size="10" text-anchor="end" class="doux">42°</text>
+        <path id="hel-rayon"/>
+        <circle id="hel-soleil" r="8"/>
+        <g class="si-possible">
+          <path d="M186.5 126A53.5 53.5 0 0 1 240 72.5" stroke="#ff4b3e" stroke-width="5.2"/>
+          <path d="M191.5 126A48.5 48.5 0 0 1 240 77.5" stroke="#ff9f1c" stroke-width="5.2"/>
+          <path d="M196.5 126A43.5 43.5 0 0 1 240 82.5" stroke="#ffd60a" stroke-width="5.2"/>
+          <path d="M201.5 126A38.5 38.5 0 0 1 240 87.5" stroke="#2ec27e" stroke-width="5.2"/>
+          <path d="M206.5 126A33.5 33.5 0 0 1 240 92.5" stroke="#2f86ff" stroke-width="5.2"/>
+          <path d="M211.5 126A28.5 28.5 0 0 1 240 97.5" stroke="#8a4fff" stroke-width="5.2"/>
+          <path d="M184 126A56 56 0 0 1 240 70V100A26 26 0 0 0 214 126Z"/>
+        </g>
+        <path class="si-haut" d="M184 126A56 56 0 0 1 240 70V100A26 26 0 0 0 214 126Z" fill="#fff"/>
+        <g class="si-couche">
+          <circle cx="212" cy="98" r="14" fill="#fff"/>
+          <path d="M233.0 98.0L242.0 98.0M226.8 112.8L233.2 119.2M212.0 119.0L212.0 128.0M197.2 112.8L190.8 119.2M191.0 98.0L182.0 98.0M197.2 83.2L190.8 76.8M212.0 77.0L212.0 68.0M226.8 83.2L233.2 76.8"/>
+        </g>
+        <path class="barre" d="M182 68L242 128" stroke="#eef0f3" stroke-width="7"/>
+        <path class="barre" d="M182 68L242 128" stroke-width="2"/>
+        <path d="M14 148H136"/>
+        <use href="#pieton" transform="translate(120,148) scale(1.5)" color="#14161a"/>
+      </svg>
+    </div>
+  </section>
+
+  <!-- INTERFACE sur – et pluie simulée : la case « relevé » reste, seule. -->
+  <p id="releve-seul" hidden>—</p>
+
+  <!-- =================================================== LES DONNÉES -->
+  <!-- De quand date le relevé, et d'où tout vient. Rempli par src/panel.js, `showSources`. -->
+  <section class="box" id="box-sources">
+    <div class="head"><span>les données</span>
+      <button type="button" id="pli-src" aria-expanded="true" aria-controls="corps-src" aria-label="Replier">−</button></div>
+    <div class="body" id="corps-src">
+      <dl>
+        <dt>relevé</dt><dd id="src-releve">—</dd>
+        <dt>météo</dt><dd>pluie et soleil, service météo allemand (DWD, modèle ICON), par <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a></dd>
+        <dt>légendes</dt><dd id="src-legendes">—</dd>
+        <dt>photos</dt><dd id="src-photos">—</dd>
+        <dt>carte</dt><dd>relief ETOPO 2022 (NOAA), côtes et villes Natural Earth</dd>
+      </dl>
     </div>
   </section>
 
   <!-- =================================================== L'ALGORITHME -->
   <!-- Un seul cadre : la courbe de la présence et la formule qui la
        fabrique. Les boutons de la croyance sont dans RÉGLAGES, groupe
-       ALGORITHME, comme sur la plaque : une commande, une place. -->
-  <section class="box">
+       ALGORITHME, comme sur la plaque : une commande, une place. Dans /admin seulement. -->
+  <section class="box" id="box-algo" hidden>
     <div class="head">
       <span>algorithme</span>
       <span class="head-btns">
@@ -152,24 +238,24 @@
         </div>
       </div>
 
-      <!-- ALGORITHME. Trois poids ramenés à 100 % ; tous à 0 %, rien ne
+      <!-- ALGORITHME. Chacun de 0 à 100, seul ; tous à 0 %, rien ne
            s'affiche. Puis quatre boutons poussoirs (piéton, repère). -->
       <div class="sub">
         <div class="head"><span>ALGORITHME</span></div>
         <div class="dials">
           <div class="dial" data-c="meteo">
             <label for="w-m">Météo</label>
-            <input id="w-m" type="range" min="0" max="100" step="1" value="55" style="--fill: var(--meteo)">
+            <input id="w-m" type="range" min="0" max="100" step="1" value="100" style="--fill: var(--meteo)">
             <output id="o-m">—</output>
           </div>
           <div class="dial" data-c="legende">
             <label for="w-l">Légendes</label>
-            <input id="w-l" type="range" min="0" max="100" step="1" value="20" style="--fill: var(--legende)">
+            <input id="w-l" type="range" min="0" max="100" step="1" value="0" style="--fill: var(--legende)">
             <output id="o-l">—</output>
           </div>
           <div class="dial" data-c="chance">
             <label for="w-c">Chance</label>
-            <input id="w-c" type="range" min="0" max="100" step="1" value="25" style="--fill: var(--chance)">
+            <input id="w-c" type="range" min="0" max="100" step="1" value="0" style="--fill: var(--chance)">
             <output id="o-c">—</output>
           </div>
           <div class="chips presses">
@@ -192,7 +278,7 @@
             <label id="l-maintenant"><input type="radio" name="temps" id="t-maintenant" checked><b>Maintenant</b></label>
             <label id="l-demain"><input type="radio" name="temps" id="t-demain"><b>Demain</b></label>
           </div>
-          <!-- Vitesse du temps inventé (horloge « dev ») ; éteinte avec la météo. -->
+          <!-- Vitesse du temps inventé (horloge « dev ») ; cachée avec la météo. -->
           <div class="dial wide">
             <label for="s-time" id="l-time">Vitesse</label>
             <input id="s-time" type="range" min="0" max="100" value="52"><output id="o-time">&#8212;</output>
@@ -217,15 +303,15 @@
           <!-- Phase de la palette : un seul tour, le bouton le fait tourner. -->
           <div class="dial">
             <label for="s-franges" id="l-franges">Irisation</label>
-            <input id="s-franges" type="range" min="0" max="100" value="0"><output id="o-franges">&#8212;</output>
+            <input id="s-franges" type="range" min="0" max="100" value="50"><output id="o-franges">&#8212;</output>
           </div>
-          <!-- Seuil d'allumage : à 0 % partout, à 100 % les seuls points
-               les plus forts. -->
+          <!-- Le couloir : à 100 % la porte entière, à 0 % resserrée autour
+               d'un soleil à 15°. -->
           <div class="dial">
-            <label for="s-seuil">Sensibilité</label>
-            <input id="s-seuil" type="range" min="0" max="100" value="14"><output id="o-seuil">&#8212;</output>
+            <label for="s-sens">Sensibilité</label>
+            <input id="s-sens" type="range" min="0" max="100" value="100"><output id="o-sens">&#8212;</output>
           </div>
-          <!-- Taille des icônes : hauts lieux, repères, piéton et son point. -->
+          <!-- Taille des icônes : lieux de croyance, repères, piéton et son point. -->
           <div class="dial">
             <label for="s-icon">Icônes</label>
             <input id="s-icon" type="range" min="0" max="100" value="58"><output id="o-icon">&#8212;</output>
@@ -235,7 +321,7 @@
             <label for="s-zoom">Zoom</label>
             <input id="s-zoom" type="range" min="0" max="100" value="0"><output id="o-zoom">&#8212;</output>
           </div>
-          <!-- LA FENÊTRE DU SOLEIL, en pointillé, à 0° et 42°. -->
+          <!-- LA FENÊTRE DU SOLEIL, en pointillé, telle que SENSIBILITÉ la resserre. -->
           <div class="dial">
             <label for="s-porte">Couloir</label>
             <input id="s-porte" type="checkbox"><output id="o-porte">OFF</output>
@@ -292,10 +378,29 @@
               <label for="s-colour" id="l-colour">saturation</label>
               <input id="s-colour" type="range" min="0" max="100" value="83"><output id="o-colour">&#8212;</output>
             </div>
-            <!-- Ne pilote que ce que le zoom r&#233;v&#232;le. -->
             <div class="dial">
-              <label for="s-fine" id="l-fine">finesse</label>
-              <input id="s-fine" type="range" min="0" max="100" value="50"><output id="o-fine">&#8212;</output>
+              <label for="s-seuil-c">seuil</label>
+              <input id="s-seuil-c" type="range" min="0" max="100" value="0"><output id="o-seuil-c">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-trait90">trait du 90</label>
+              <input id="s-trait90" type="range" min="0" max="100" value="77"><output id="o-trait90">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-milieu">couloir, centre</label>
+              <input id="s-milieu" type="range" min="0" max="100" value="40"><output id="o-milieu">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-butee">couloir, but&#233;e</label>
+              <input id="s-butee" type="range" min="0" max="100" value="40"><output id="o-butee">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-portee">l&#233;gende, port&#233;e</label>
+              <input id="s-portee" type="range" min="0" max="100" value="20"><output id="o-portee">&#8212;</output>
+            </div>
+            <div class="dial">
+              <label for="s-hasard">chance, nombre</label>
+              <input id="s-hasard" type="range" min="0" max="100" value="53"><output id="o-hasard">&#8212;</output>
             </div>
             <!-- Le pointillé du Couloir : deux curseurs, sinon les points
                  grossiraient en s'écartant. Valeurs au monde entier ;
@@ -383,18 +488,12 @@
               <input id="r12-trait" type="range" min="2" max="30" step="1"><output id="o12-trait"></output></div>
             <div class="dial"><label for="r12-tour">Tour de couleurs</label>
               <input id="r12-tour" type="range" min="60" max="1500" step="10"><output id="o12-tour"></output></div>
-            <div class="dial"><label for="r12-cadence">Grains / s</label>
-              <input id="r12-cadence" type="range" min="0.1" max="6" step="0.1"><output id="o12-cadence"></output></div>
-            <div class="dial"><label for="r12-vie">Vie</label>
-              <input id="r12-vie" type="range" min="0.5" max="8" step="0.1"><output id="o12-vie"></output></div>
-            <div class="dial"><label for="r12-taille">Taille</label>
-              <input id="r12-taille" type="range" min="1" max="12" step="0.5"><output id="o12-taille"></output></div>
-            <div class="dial"><label for="r12-vitesse">Vitesse</label>
-              <input id="r12-vitesse" type="range" min="0" max="60" step="1"><output id="o12-vitesse"></output></div>
+            <div class="dial"><label for="r12-couleur">Couleur</label>
+              <input id="r12-couleur" type="range" min="1" max="20" step="0.5"><output id="o12-couleur"></output></div>
+            <div class="dial"><label for="r12-souffle">Souffle</label>
+              <input id="r12-souffle" type="range" min="1" max="12" step="0.1"><output id="o12-souffle"></output></div>
             <div class="dial"><label for="r12-portee">Port&#233;e</label>
               <input id="r12-portee" type="range" min="0.5" max="4" step="0.1"><output id="o12-portee"></output></div>
-            <div class="dial"><label for="r12-nom">Nom</label>
-              <input id="r12-nom" type="range" min="14" max="48" step="1"><output id="o12-nom"></output></div>
             <div class="dial"><label for="r12-frappe">Frappe</label>
               <input id="r12-frappe" type="range" min="5" max="80" step="1"><output id="o12-frappe"></output></div>
             <div class="dial"><label for="r12-anneaux">Anneaux / s</label>
@@ -403,6 +502,8 @@
               <input id="r12-rayon" type="range" min="20" max="200" step="1"><output id="o12-rayon"></output></div>
             <div class="dial"><label for="r12-duree">Dur&#233;e</label>
               <input id="r12-duree" type="range" min="0.5" max="5" step="0.1"><output id="o12-duree"></output></div>
+            <div class="dial"><label for="r12-taille">&#201;clats, taille</label>
+              <input id="r12-taille" type="range" min="1" max="12" step="0.5"><output id="o12-taille"></output></div>
             <div class="dial"><label for="r12-eclats">&#201;clats</label>
               <input id="r12-eclats" type="range" min="2" max="60" step="1"><output id="o12-eclats"></output></div>
             <div class="dial"><label for="r12-eclatV">&#201;clats, vitesse</label>
@@ -422,7 +523,7 @@
 
             <!-- L'heure et la pluie vont ensemble : un temps inventé n'a pas de
                  prévision, une prévision ne s'accélère pas. « météo » reste
-                 éteint sans data/weather.png. -->
+                 éteint sans data/heures.json. -->
             <div class="choice">
               <span>horloge</span>
               <label><input type="radio" name="clk" id="clk-dev" checked><b>dev</b></label>
@@ -530,17 +631,6 @@
               <label><input type="radio" name="glm" id="glm-60"><b>60</b></label>
               <label><input type="radio" name="glm" id="glm-100" checked><b>idem</b></label>
             </div>
-            <!-- PIXEL : la tache calculée par blocs, le fond reste net.
-                 « direct » = chaque pixel. Mémorisé. -->
-            <div class="choice cut stack">
-              <span>tache, en px</span>
-              <label><input type="radio" name="pix" id="pix-1" checked><b>direct</b></label>
-              <label><input type="radio" name="pix" id="pix-3"><b>3</b></label>
-              <label><input type="radio" name="pix" id="pix-4"><b>4</b></label>
-              <label><input type="radio" name="pix" id="pix-6"><b>6</b></label>
-              <label><input type="radio" name="pix" id="pix-8"><b>8</b></label>
-              <label><input type="radio" name="pix" id="pix-12"><b>12</b></label>
-            </div>
             <!-- PALETTE : l'irisation en N teintes franches. -->
             <div class="choice cut stack">
               <span>palette</span>
@@ -549,13 +639,11 @@
               <label><input type="radio" name="pal" id="pal-8"><b>8</b></label>
               <label><input type="radio" name="pal" id="pal-12"><b>12</b></label>
             </div>
-            <!-- Les côtes : par l'encre (lacs compris, lourd sur le Pi) ou par
-                 le shader (iso-ligne du relief, presque gratuite). -->
+            <!-- Les côtes et les grands lacs, tracés par la carte graphique (src/cotes.js). -->
             <div class="choice cut stack">
               <span>c&#244;tes</span>
-              <label><input type="radio" name="cote" id="cote-aucune" checked><b>aucune</b></label>
-              <label><input type="radio" name="cote" id="cote-encre"><b>encre</b></label>
-              <label><input type="radio" name="cote" id="cote-shader"><b>shader</b></label>
+              <label><input type="radio" name="cote" id="cote-gpu" checked><b>trait</b></label>
+              <label><input type="radio" name="cote" id="cote-aucune"><b>aucune</b></label>
             </div>
 
             <!-- Les coupures : cocher, c'est ne plus dessiner ce poste, pour
@@ -572,10 +660,9 @@
               <label><input type="checkbox" id="cut-callouts"><b>&#233;tiquettes</b></label>
             </div>
             <div class="choice cut stack">
-              <span>dans le shader</span>
+              <span>dans la carte</span>
               <label><input type="checkbox" id="cut-relief"><b>relief</b></label>
               <label><input type="checkbox" id="cut-tache"><b>tache</b></label>
-              <label><input type="checkbox" id="cut-grain"><b>grain</b></label>
             </div>
 
             <div class="part">&#233;cran</div>
@@ -597,18 +684,15 @@
      Un clic le ferme. -->
 <div class="fecran" id="formule-ecran" hidden>
   <div class="box fbox">
-    <div class="head"><span>formule</span><em>présence, de 0 à 1</em></div>
+    <div class="head"><span>formule</span><em>présence, de 1 à 100</em></div>
     <div class="fx">
-      <div>Arc-en-ciel <span class="op">=</span> <span class="t rouge">soleil</span><span class="op"> × (</span><span class="t orange">météo</span> <span class="op">+</span> <span class="t jaune">légende</span><span class="op">)</span></div>
-      <div><span class="op">+ </span><span class="t vert">chance</span><span class="op"> × </span><span class="t bleu">ici</span><span class="op"> × max(</span><span class="t rouge">soleil</span><span class="op">, </span><span class="t violet">fuite</span><span class="op">)</span></div>
+      <div>Arc-en-ciel <span class="op">=</span> <span class="t rouge">soleil</span> <span class="op">× le plus fort de (</span><span class="t orange">météo</span><span class="op">,</span> <span class="t jaune">légende</span><span class="op">,</span> <span class="t vert">chance</span><span class="op">)</span></div>
     </div>
     <div class="flegende">
       <div><b class="rouge">soleil</b>entre l'horizon et 42°</div>
-      <div><b class="orange">météo</b>la pluie et la trouée</div>
-      <div><b class="jaune">légende</b>le haut lieu le plus proche</div>
-      <div><b class="vert">chance</b>ce que vous portez</div>
-      <div><b class="bleu">ici</b>autour du piéton</div>
-      <div><b class="violet">fuite</b>la chance sans soleil</div>
+      <div><b class="orange">météo</b>pluie et rayon de soleil</div>
+      <div><b class="jaune">légende</b>lieu de croyance</div>
+      <div><b class="vert">chance</b>hasard</div>
     </div>
   </div>
 </div>
@@ -648,88 +732,73 @@
       dans <i>Les Météores</i> (1637).</p>
     <p>Cette seule contrainte dessine un anneau autour de la Terre. Chaque
       lieu le traverse deux fois par jour, à l'aube et au crépuscule.</p>
-    <p>C'est la seule partie exacte du calcul, et aucun bouton ne la change :
-      on ne croit pas en la hauteur du soleil, on la calcule. La pluie et la
-      légende lui sont soumises sans recours. Ce qui est vrai et ce qu'on
-      raconte ont toujours besoin du soleil.</p>
+    <p>C'est la seule partie exacte du calcul : on ne croit pas en la hauteur
+      du soleil, on la calcule. Aucun bouton ne l'ouvre plus grand.
+      <b>SENSIBILITÉ</b> peut seulement la resserrer, autour d'un soleil à 15°.
+      Ce 15° est un choix de la pièce, pas une loi.</p>
+    <p>La pluie, la légende et la chance lui sont soumises sans recours. Ce qui
+      est vrai, ce qu'on raconte et ce qui n'a pas de raison ont toujours besoin
+      du soleil.</p>
 
     <h2>La croyance</h2>
     <p>Trois raisons d'y croire : les trois boutons <b>MÉTÉO</b>,
-      <b>LÉGENDES</b> et <b>CHANCE</b>. Ils sont indépendants. Chacun dit
-      combien vous y croyez, et le logiciel ramène leur somme à 100 %. Tous
-      à zéro, la carte ne montre rien. Au départ : 55 % météo, 20 %
-      légendes, 25 % chance.</p>
+      <b>LÉGENDES</b> et <b>CHANCE</b>. Chacun va de – à +, seul. Tous à –, la
+      carte ne montre rien. Au départ : la météo seule.</p>
     <dl class="terms">
       <dt>météo</dt><dd>la pluie et la trouée : ce qui est vrai</dd>
       <dt>légende</dt><dd>la croyance attachée au lieu : ce qu'on raconte</dd>
-      <dt>chance</dt><dd>ce que vous portez sur vous : ce qui n'a pas de raison</dd>
+      <dt>chance</dt><dd>des carrés au hasard : ce qui n'a pas de raison</dd>
     </dl>
     <p>La formule, celle que montre FORMULE :</p>
-    <pre>Arc-en-ciel = soleil × (météo + légende)
-            + chance × ici × max(soleil, fuite)</pre>
-    <dl class="terms">
-      <dt>Arc-en-ciel</dt><dd>de 0 à 1 : la présence, ce que la carte peint</dd>
-      <dt>soleil</dt><dd>ouvert de 0° à 42°</dd>
-      <dt>météo · légende · chance</dt><dd>la pluie et la trouée, le haut lieu le plus proche, ce que vous portez</dd>
-      <dt>ici</dt><dd>la flaque autour du piéton</dd>
-      <dt>fuite</dt><dd>ce que la porte laisse passer</dd>
-    </dl>
-    <p>Les boutons MÉTÉO, LÉGENDES et CHANCE règlent combien compte chaque mot.
-      Vers –, le mot compte moins ; vers +, il compte plus. CHANCE règle aussi
-      la fuite.</p>
-    <p>Une <b>somme</b> et non un produit : avec un produit, un seul zéro
-      éteindrait tout, et qui ne croirait qu'aux légendes ne verrait rien
-      nulle part.</p>
-    <p>Partout on croit un peu à l'arc-en-ciel : c'est le plancher. Certains
-      lieux beaucoup : ce sont les hauts lieux. Des grains de couleur s'en
-      échappent, et ils disent leur croyance quand on s'approche, avec sa
-      source, ou « sans source ».</p>
+    <pre>Arc-en-ciel = soleil × le plus fort de (météo, légende, chance)</pre>
+    <p>Dans chaque carré, une seule raison parle : la plus forte. Elles ne
+      s'ajoutent pas.</p>
+    <p>Chaque bouton dit jusqu'où sa raison peut monter. LÉGENDES à 70 : un lieu
+      de croyance dit 70 %.</p>
+    <p>Les lieux de croyance sont les endroits où l'on croit beaucoup à
+      l'arc-en-ciel. Un point de couleur les marque, et ils disent leur croyance
+      quand on s'approche, avec sa source, ou « sans source ».</p>
 
-    <h2>Votre chance</h2>
-    <p>La chance n'est pas un endroit du monde : c'est ce que vous portez.
-      Elle vous suit : une flaque centrée sur le piéton, qui s'élargit à
-      mesure que vous y croyez. Loin de vous, elle ne vaut rien.</p>
-    <p>C'est le seul terme qui ne dépend pas tout entier du soleil. Dans la
-      flaque, <b>la porte fuit</b> : un arc peut s'allumer quand le soleil
-      vient de se coucher, ou quand il dépasse 42°. La fuite est la plus
-      forte au bord de la porte et s'éteint 18° plus loin. Plus vous croyez
-      à la chance, plus elle passe. Cet arc n'a aucune raison d'être là, et
-      c'est exactement ce que dit le bouton. Il ne porte pas de durée : ce
-      qui n'a pas de raison n'a pas d'horaire.</p>
-    <p>Ce n'est pas l'arc lunaire. Celui-là existe, pâle, la nuit ; la carte
-      ne le cherche pas.</p>
+    <h2>La chance</h2>
+    <p>La chance n'a pas de raison. Elle pose des carrés au hasard dans la
+      porte, et le chiffre de chacun est tiré au hasard lui aussi. Plus vous y
+      croyez, plus il y en a, et plus ils peuvent monter haut. Ils changent
+      d'heure en heure.</p>
+    <p>Elle reste soumise au soleil, comme tout le reste.</p>
 
     <h2>Le panneau</h2>
     <dl class="terms">
-      <dt>position</dt><dd>le piéton, au centre de la carte libre</dd>
-      <dt>héliodon</dt><dd>la hauteur du soleil sur les 24 dernières heures, la porte en rouge</dd>
-      <dt>présence</dt><dd>les trois croyances empilées, et leur somme</dd>
-      <dt>la plaque</dt><dd>les commandes du tableau, posées sur la carte ; à chaque visite, elles repartent de leur position de départ</dd>
+      <dt>la carte</dt><dd>ce qu'on voit</dd>
+      <dt>héliodon</dt><dd>où est le soleil dans le ciel ; la porte en jaune, le couloir en orange ; et les mois où pluie et soleil se croisent le plus, d'après neuf ans de météo</dd>
+      <dt>les données</dt><dd>de quand date le relevé, et d'où tout vient</dd>
+      <dt>commandes</dt><dd>celles du tableau, posées sur la carte ; à chaque visite, elles repartent de leur position de départ</dd>
     </dl>
-    <p>Le panneau prend les couleurs de la formule : soleil rouge, météo
-      orange, légendes jaune, chance vert.</p>
-    <p>L'axe du temps des deux graphes est <b>logarithmique</b> : la dernière
-      minute occupe la moitié de la largeur, la dernière journée l'autre
-      moitié. Rien n'est mémorisé : le passé est <i>recalculé</i>. On peut
-      donc déplacer le piéton sans perdre l'histoire du lieu.</p>
+    <p>Panneau replié, l'héliodon reste seul, en petit, dans le coin.</p>
 
     <h2>Les couleurs</h2>
-    <p>L'irisation ne code aucune valeur. C'est une palette d'interférence,
-      comme un film d'huile sur l'eau, qui ne fait qu'un tour : une couleur n'y
-      revient jamais deux fois. Le bouton <b>IRISATION</b> fait tourner ses
-      couleurs. Ce qui dit la force, c'est l'<b>intensité</b> de la tache, pas
-      sa teinte.</p>
+    <p>La couleur dit le chiffre : une même valeur a la même couleur partout. Le
+      bouton <b>IRISATION</b> fait tourner toute la palette.</p>
     <p>L'interrupteur <b>COULEUR</b> montre ou cache la tache. Sur –, elle
       disparaît : on voit la carte dessous, et le son se tait.</p>
 
+    <h2>Le chiffre</h2>
+    <p>Le chiffre est une chance de trouver un arc, de 1 à 100. La pièce estime,
+      elle ne prédit pas. Un mot l'accompagne, de « À peine… » à « J'en suis
+      sûr ! ». Au-dessus de 90, c'est exceptionnel.</p>
+    <p>La carte est faite de carrés. De loin, un grand carré porte le chiffre de
+      son meilleur endroit. Approchez : il se découpe, et montre où. De près, les
+      carrés faibles s'effacent, il reste le cœur.</p>
+
     <h2>Les étiquettes</h2>
-    <p>Une tache porte de une à cinq étiquettes. Ce ne sont pas cinq mesures
-      du même endroit, mais <b>cinq observateurs</b> : celui qui est sur la
-      crête voit l'arc, celui du fond de la vallée non. Un arc-en-ciel
-      n'existe pas <i>à un endroit</i>, il existe <i>pour quelqu'un</i>.</p>
-    <p>Le pourcentage est composite et volontairement poétique. La durée,
-      elle, est exacte : c'est le temps qu'il reste avant que le soleil ne
-      monte au-dessus de 42° ou ne touche l'horizon.</p>
+    <p>Une tache porte une étiquette, posée sur son point le plus fort. Le fond
+      du pourcentage a la couleur de ce point. Son mot est dessous.</p>
+    <p>Le piéton porte son propre chiffre : la valeur de la carte sous ses
+      pieds. Un arc-en-ciel n'existe pas <i>à un endroit</i>, il existe
+      <i>pour quelqu'un</i>.</p>
+    <p>Hors du couloir, le piéton ne porte rien.</p>
+    <p>Quand le piéton arrive sur une tache, elle dit aussi de quel côté regarder
+      et la ville la plus proche. Au plus près, elle dit le temps qu'il reste. Il
+      est exact : c'est celui qui reste avant que le soleil ne sorte du couloir.</p>
 
     <h2>Le son</h2>
     <p>En mouvement, on entend un souffle ; au repos, il se tait. Sur une
@@ -745,7 +814,8 @@
 
     <h2>Se déplacer</h2>
     <dl class="terms">
-      <dt>glisser</dt><dd>tourner le globe, sans butée</dd>
+      <dt>glisser</dt><dd>à gauche et à droite, sans fin ; en haut et en bas, jusqu'aux pôles</dd>
+      <dt>le nord</dt><dd>toujours en haut</dd>
       <dt>deux doigts</dt><dd>zoomer, sur un écran tactile</dd>
       <dt>molette</dt><dd>zoom vers le curseur, jusqu'à ×32</dd>
       <dt>double-clic</dt><dd>zoom ×2 ; avec Maj, on recule</dd>
@@ -767,17 +837,16 @@
       data by Open-Meteo.com</a>, sous licence CC-BY 4.0.</p>
 
     <h2>Le temps qu'il fait</h2>
-    <p>La carte suit l'heure réelle. Elle lit une prévision de quatre jours
-      sur toute la Terre, en cases de 4° de côté, par pas de trois heures. Un
-      robot la relève une fois par jour. Le bouton <b>HORAIRE</b> déplace la
+    <p>La carte suit l'heure réelle. Elle lit une prévision de trois jours
+      sur toute la Terre, heure par heure, en cases de 14 km de côté. Un robot
+      la relève quatre fois par jour. Le bouton <b>HORAIRE</b> déplace la
       carte d'un jour : hier, maintenant, demain.</p>
     <p>Ce que la carte appelle la <b>trouée</b> n'est pas une figure de
       style. C'est le rayonnement <i>direct</i> reçu au sol, rapporté à ce
       qu'un ciel parfaitement clair donnerait à cette hauteur de soleil. Il
-      dit si des rayons non interceptés arrivent jusqu'à vous : c'est la
-      condition même d'un arc-en-ciel. Et la pluie retenue est celle du
-      <i>voisinage</i> : on ne voit pas d'arc sous l'averse, on le voit à
-      côté d'elle.</p>
+      dit si des rayons arrivent jusqu'à vous : c'est la condition même d'un
+      arc-en-ciel. La pluie compte au même endroit, dans l'heure ou celle
+      d'avant : une averse qui vient de passer, et le soleil qui revient.</p>
   </div>
 </div>
 

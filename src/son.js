@@ -8,7 +8,7 @@
 //
 // `initSon(level)` : `level()` rend le chiffre de la LED (0 – 1, seuil compris).
 
-import { gait, view, centre, scale } from './view.js';
+import { gait, view, centre, scale, auPole } from './view.js';
 import { LEGEND_POINTS } from './sky.js';
 import { terrainAt } from './ground.js';
 import { angDist, DEG } from './projection.js';
@@ -29,12 +29,8 @@ const muet = () => reglage.muet || reglage.gris;
 const etire = () => 1 + 3.5 * reglage.ecart;
 const freq = i => CENTRE * Math.pow(2, Math.log2(F0[i] / CENTRE) * etire());
 
-// Le petit arc du piéton (étape 3) lira ces éclats : l'instant où chaque bande s'allume.
-export const flashs = [0, 0, 0, 0, 0, 0];
-
 let ctx = null, level = () => 0, nodes = null, blanc = null, transpo = 1;
-let vitesse = 0, kLisse = 0, kPrec = 0, tEntree = -100, tPrec = 0, wake = () => {};
-const niveauxArc = [0, 0, 0, 0, 0, 0];   // ce que chantent les bandes, 0 – 1
+let vitesse = 0, kLisse = 0, kPrec = 0, tEntree = -100, tPrec = 0;
 
 function source(buf) {
   const src = ctx.createBufferSource();
@@ -136,7 +132,6 @@ function demarrer() {
 // ------------------------------------------------------------ outils des sons
 const F = (mult = 1) => F0.map((_, i) => freq(i) * mult * transpo);
 const panDe = i => -0.7 + 1.4 * i / 5;
-const allumer = (ordre, t0, pas) => ordre.forEach((i, n) => { flashs[i] = t0 + n * pas; });
 
 function enveloppe(e, t, dur, g, att, forme) {
   e.gain.setValueAtTime(0.0001, t);
@@ -236,82 +231,68 @@ const GLISSADE = t => {
   const f = F(2);
   voix({ f: f[0], vers: f[5], glisse: 0.5, t, dur: 1.0, g: 0.1, att: 0.03, vib: 6.5 });
   voix({ f: f[0] * 2, vers: f[5] * 2, glisse: 0.5, t, dur: 0.8, g: 0.025, att: 0.03, vib: 6.5 });
-  allumer([0, 1, 2, 3, 4, 5], t, 0.09);
 };
 const PEPIEMENT = t => {
   const f = F(2);
   [0, 0.11, 0.2].forEach((d, n) => voix({ f: f[2], vers: f[5] * 1.4, glisse: 0.045, t: t + d, dur: 0.08, g: 0.07, ratio: 2, indice: 0.15, pan: -0.3 + n * 0.3 }));
-  allumer([2, 3, 5], t, 0.1);
 };
 const THEREMINE = t => {
   const f = F(1);
   voix({ f: f[0], chemin: [[f[5] * 1.5, 0.8], [f[2], 1.4]], t, dur: 1.7, g: 0.09, att: 0.12, vib: 5.5, vibProf: 0.03 });
-  allumer([0, 1, 2, 3, 4, 5], t, 0.13);
 };
 const ONDES = t => {
   const f = F(2), ch = [[f[4], 0.5], [f[3], 1.1]];
   voix({ f: f[1], chemin: ch, t, dur: 1.5, type: 'triangle', g: 0.07, att: 0.08, vib: 6, vibProf: 0.015, filtre: 2600 });
   voix({ f: f[1] * 2.01, chemin: ch.map(([x, d]) => [x * 2.01, d]), t, dur: 1.5, g: 0.015, att: 0.1, vib: 6, vibProf: 0.015, pan: 0.4 });
-  allumer([1, 4, 3], t, 0.5);
 };
 const ANNEAU = t => {
   const f = F(2);
   anneau({ t, dur: 1.5, fc: [[f[3], 0], [f[0], 1.4]], fm: [[330, 0], [95, 1.4]], g: 0.16, att: 0.03, pan: -0.3 });
   anneau({ t: t + 0.05, dur: 1.4, fc: [[f[5], 0], [f[2], 1.3]], fm: [[210, 0], [470, 1.3]], g: 0.08, att: 0.03, pan: 0.4 });
-  allumer([3, 2, 1, 0], t, 0.3);
 };
 const BANDE_ENVERS = t => {
   const f = F(2);
   [0, 2, 5].forEach((i, n) => voix({ f: f[i], t, dur: 1.2, g: 0.06, forme: 'monte', vib: 0.6 + n * 0.3, vibProf: 0.004, pan: panDe(i) * 0.7 }));
   souffleCourt({ t, dur: 1.2, type: 'highpass', f0: 5000, f1: 7000, g: 0.03, forme: 'monte' });
-  allumer([0, 2, 5], t + 0.95, 0.03);
 };
 const ECHO = t => {
   const f = F(2), e = bande(t);
   voix({ f: f[4], t, dur: 0.12, g: 0.12, att: 0.003, dest: e });
   voix({ f: f[1], t: t + 0.11, dur: 0.12, g: 0.1, att: 0.003, dest: e });
-  for (let n = 0; n < 6; n++) flashs[n % 2 ? 1 : 4] = t + n * 0.23;
 };
 const SINUS = t => {
   const f = F(1);
   for (let n = 0; n < 5; n++) voix({ f: f[0] * Math.pow(5, n * 3 / 25), t: t + n * 0.22, dur: 1.9 - n * 0.15, g: 0.045, att: 0.25, pan: -0.6 + n * 0.3 });
-  allumer([0, 1, 2, 3, 4], t, 0.22);
 };
 const BATTEMENTS = t => {
   const f = F(2);
   voix({ f: f[3], t, dur: 1.8, g: 0.07, att: 0.12, pan: -0.25 });
   voix({ f: f[3] * 1.035, chemin: [[f[3] * 1.0004, 1.4]], t, dur: 1.8, g: 0.07, att: 0.12, pan: 0.25 });
-  allumer([3, 3], t, 0.6);
 };
 const BIPS = t => {
   const a = F(2), b = F(4);
   for (let n = 0; n < 12; n++) {
     const i = Math.floor(Math.random() * 6);
     voix({ f: (Math.random() < 0.5 ? a : b)[i], t: t + n * 0.075, dur: 0.065, g: 0.06, att: 0.002, ratio: 1.41, indice: 0.3, pan: Math.random() * 1.6 - 0.8 });
-    flashs[i] = t + n * 0.075;
   }
 };
 const FILTRE = t => {
   souffleCourt({ t, dur: 1.4, f0: 380, f1: 3800, Q: 45, g: 1.6, att: 0.15, pan: -0.5, panVers: 0.5 });
   souffleCourt({ t: t + 0.1, dur: 1.3, f0: 570, f1: 2500, Q: 45, g: 1.1, att: 0.15, pan: 0.5, panVers: -0.3 });
-  allumer([0, 1, 2, 3, 4, 5], t, 0.2);
 };
 const SIGNAL = t => {
   const f = F(2);
   souffleCourt({ t, dur: 1.4, f0: 1100, f1: 1500, Q: 3, g: 0.05, att: 0.1, trem: [3, 4] });
   for (let n = 0; n < 6; n++) voix({ f: f[5] * (1 - n * 0.004), t: t + 0.1 + n * 0.18, dur: 0.09, g: 0.07, att: 0.004, filtre: 1800, pan: 0.2 });
-  allumer([5, 5, 5, 5, 5, 5], t + 0.1, 0.18);
 };
 
 // REPÈRE (§8) : poser ouvre les six notes ensemble, brièvement ; effacer joue
 // le même son à l'envers, les notes se referment.
 const POSER = t => {
   F(2).forEach((f, i) => voix({ f, t, dur: 1.0, g: 0.04, att: 0.02, pan: panDe(i) }));
-  allumer([0, 1, 2, 3, 4, 5], t, 0);
 };
 const EFFACER = t => {
   F(2).forEach((f, i) => voix({ f, t, dur: 1.0, g: 0.04, forme: 'monte', pan: panDe(i) }));
-  allumer([0, 1, 2, 3, 4, 5], t + 0.85, 0);
 };
 
 // Les dix sons tirés au sort, dans l'ordre de la maquette (ENERGIE).
@@ -334,6 +315,7 @@ const SEUILS = {
   tele:     { niveau: 0.9,  garde: 0 },
   arc:      { niveau: 0.9,  garde: 0 },
   maison:   { niveau: 0.8,  garde: 0, fixe: BANDE_ENVERS },
+  photo:    { niveau: 0.8,  garde: 0 },
   poser:    { niveau: 0.8,  garde: 0, fixe: POSER },
   effacer:  { niveau: 0.8,  garde: 0, fixe: EFFACER },
 };
@@ -363,7 +345,7 @@ export function evenement(id) {
 }
 
 // ------------------------------------------------- les seuils du déplacement
-const etat = { terre: null, tache: false, lon: null, marche: false, dx: 0, dy: 0, dirOk: false,
+const etat = { terre: null, tache: false, lon: null, pole: 0, marche: false, dx: 0, dy: 0, dirOk: false,
                viteT: 0, viteFait: false, fortArme: true, lieux: new Set() };
 
 function seuils(dt, saut) {
@@ -379,6 +361,10 @@ function seuils(dt, saut) {
     // L'antiméridien : un vrai passage, pas un saut de TÉLÉPORTATION.
     if (etat.lon !== null && Math.abs(lon - etat.lon) > 180 && vitesse > 0.05) evenement('tour');
   }
+  // Buter en haut ou en bas : une fois, en arrivant à un pôle.
+  const pole = auPole();
+  if (pole && pole !== etat.pole && !saut) evenement('bord');
+  etat.pole = pole;
   etat.terre = surTerre; etat.tache = dansTache; etat.lon = lon;
 
   // Une tache très forte : réarmée sous 0,55.
@@ -450,32 +436,21 @@ function tick() {
     b.bp.frequency.setTargetAtTime(freq(i), now, 0.05);
     b.bp.Q.setTargetAtTime(Q, now, 0.08);
     b.gn.gain.setTargetAtTime(FOND * notes * tremble * comp, now, 0.08);
-    niveauxArc[i] = Math.min(1, notes * tremble * 1.4);
   });
-  if (arcActive()) wake();
   nodes.master.gain.setTargetAtTime(muet() ? 0 : reglage.volume, now, 0.05);
 }
 
-/** Ce que chante la bande i (0 rouge … 5 violet), pour le petit arc : la note, ou son éclat. */
-export function arcLevel(i) {
-  let a = niveauxArc[i];
-  const df = ctx ? ctx.currentTime - flashs[i] : -1;
-  if (df >= 0 && df < 1.2) a = Math.max(a, Math.exp(-df * 3));
-  return Math.min(1, a);
-}
-export const arcActive = () => niveauxArc.some((_, i) => arcLevel(i) > 0.01);
-
-export function initSon(levelFn, wakeFn) {
+export function initSon(levelFn) {
   level = levelFn;
-  wake = wakeFn;
   // Muet jusqu'au premier geste. Le tableau (?pi) démarre tout de suite : son
   // Chromium est lancé sans cette exigence ; sur un PC, le geste reprend la main.
+  // iPhone : le début d'un glissé n'autorise rien, le doigt qui se lève, si. On
+  // écoute donc les deux bouts du geste, sur toute la page, et on réessaie
+  // tant que le son ne tourne pas (un appel téléphonique l'interrompt aussi).
   const go = () => {
-    removeEventListener('pointerdown', go, true);
-    removeEventListener('keydown', go, true);
+    if (ctx?.state === 'running' || navigator.userActivation?.isActive === false) return;
     demarrer();
   };
-  addEventListener('pointerdown', go, true);
-  addEventListener('keydown', go, true);
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, go, true);
   if (new URLSearchParams(location.search).has('pi')) demarrer();
 }

@@ -1,9 +1,8 @@
 // Le miroir : `node build/check_mirror.mjs`.
 //
-// src/shader.js calcule la présence par pixel, src/sky.js au réticule. Les
-// deux doivent dire la même chose, sinon le chiffre affiché ment sur la
-// couleur. Ce script compare les CONSTANTES des deux sources, lues comme du
-// texte ; la forme des formules, elle, se relit à l'œil.
+// Ce qui reste écrit deux fois : la projection (page et shader), la porte et le
+// soleil (page et données). Ce script compare les CONSTANTES, lues comme du
+// texte. La règle des carrés se contrôle avec build/check_carres.mjs.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,105 +13,35 @@ const src = rel => readFileSync(join(ROOT, rel), 'utf8');
 
 const GLSL = src('src/shader.js');
 const SKY  = src('src/sky.js');
-const LEG  = src('src/legends.js');
+const PROJ = src('src/projection.js');
+const PY   = src('build/make_carres.py');
 
-/** Règle : nom, motif GLSL, motif JS ; les nombres capturés doivent être égaux, dans l'ordre. */
+/** Règle : nom, source et motif, deux fois ; les nombres capturés doivent être égaux, dans l'ordre. */
 const RULES = [
-  ['la porte, hauteur maximale',
-    /const float SUN_MAX = ([\d.]+);/,
-    /export const SUN_MAX = ([\d.]+);/],
+  ['la projection',
+    GLSL, /A1 = ([\d.]+), A2 = (-[\d.]+), A3 = ([\d.]+), A4 = ([\d.]+);/,
+    PROJ, /A1 = ([\d.]+), A2 = (-[\d.]+), A3 = ([\d.]+), A4 = ([\d.]+);/],
 
-  ['le gain final',
-    /const float GAIN = ([\d.]+);/,
-    /export const GAIN = ([\d.]+);/],
+  ['la porte',
+    SKY, /export const SUN_MAX = ([\d.]+);/,
+    PY,  /math\.sin\(math\.radians\(([\d.]+)\)\)/],
 
-  ['le plancher de la légende',
-    /const float LEGEND_FLOOR = ([\d.]+);/,
-    /export const LEGEND_FLOOR = ([\d.]+);/, LEG],
+  ["l'équation du temps",
+    SKY, /- (81)\) \/ (364);\s*const eot = ([\d.]+) \* Math\.sin\(2 \* b\) - ([\d.]+) \* Math\.cos\(b\) - ([\d.]+) \* Math\.sin\(b\)/,
+    PY,  /- (81)\) \/ (364)\s*eot = ([\d.]+) \* math\.sin\(2 \* b\) - ([\d.]+) \* math\.cos\(b\) - ([\d.]+) \* math\.sin\(b\)/],
 
-  ['la fréquence du champ',
-    /const float FIELD_FREQ = ([\d.]+);/,
-    /const FIELD_FREQ = ([\d.]+);/],
-
-  ['la fréquence de la chance',
-    /const float CHANCE_FREQ = ([\d.]+);/,
-    /const CHANCE_FREQ = ([\d.]+);/],
-
-  ['le bord bas de la porte',
-    /\(h > ([\d.]+) && h < SUN_MAX\)/,
-    /if \(h <= ([\d.]+) \|\| h >= SUN_MAX\) return 0;/],
-
-  ['la flaque de chance',
-    /const float LUCK_NEAR = ([\d.]+), LUCK_FAR = ([\d.]+);/,
-    /export const LUCK_NEAR = ([\d.]+), LUCK_FAR = ([\d.]+);/],
-
-  ['la fuite de la porte',
-    /const float SPILL_AMP = ([\d.]+), SPILL_DEG = ([\d.]+);/,
-    /export const SPILL_AMP = ([\d.]+), SPILL_DEG = ([\d.]+);/],
-
-  ['le bord de la fuite',
-    /float dOut = max\(max\(([\d.]+) - h, h - SUN_MAX\), 0\.0\);/,
-    /const d = Math\.max\(([\d.]+) - h, h - SUN_MAX, 0\);/],
-
-  ['le seuil au-dessous duquel on ne calcule rien',
-    /gateC > ([\d.]+)\)\{/,
-    /gateC <= ([\d.]+)\) return 0;/],
-
-  ['la courbe de la porte',
-    /pow\(1\.0 - h \/ SUN_MAX, ([\d.]+)\)/,
-    /Math\.pow\(1 - h \/ SUN_MAX, ([\d.]+)\)/],
-
-  ['la montée de la porte',
-    /smoothstep\(0\.0, ([\d.]+), h\)/,
-    /Math\.min\(1, h \/ ([\d.]+)\)\)/],
-
-  ['le seuil de la pluie',
-    /smoothstep\(([\d.]+), ([\d.]+), fbm\(sp \+ vec3\(uDrift/,
-    /smooth01\(raw, ([\d.]+), ([\d.]+)\);\s*\}/],
-
-  ['le seuil de la chance',
-    /smoothstep\(([\d.]+), ([\d.]+),\s*\n?\s*fbm\(sp \* CHANCE_FREQ/,
-    /driftC \+ 41[\s\S]*?smooth01\(raw, ([\d.]+), ([\d.]+)\)/],
-
-  ['la trouée',
-    /\(([\d.]+) \+ ([\d.]+) \* exp\(-a \* a\) \+ ([\d.]+) \* exp\(-b \* b\)\)/,
-    /return ([\d.]+) \+ ([\d.]+) \* Math\.exp\(-a \* a\) \+ ([\d.]+) \* Math\.exp\(-b \* b\);/],
-
-  ['les latitudes de la trouée',
-    /float a = \(lat - uDecl \* ([\d.]+)\) \/ ([\d.]+);\s*\n\s*float b = \(abs\(lat\) - ([\d.]+)\) \/ ([\d.]+);/,
-    /const a = \(lat - sun\.decl \* ([\d.]+)\) \/ ([\d.]+);\s*\n\s*const b = \(Math\.abs\(lat\) - ([\d.]+)\) \/ ([\d.]+);/],
-
-  ['la météo',
-    /1\.0 - exp\(-rain \* \(gap \/ ([\d.]+)\) \* ([\d.]+)\)/,
-    /1 - Math\.exp\(-rain \* \(gapAt\(lon, lat, sun, slot\) \/ ([\d.]+)\) \* ([\d.]+)\)/],
-
-  // Branche météo : la clarté mesurée est remise sur la course de la trouée
-  // climatologique, pour que basculer de mode ne change pas l'échelle.
-  ['la trouée mesurée',
-    /gap = ([\d.]+) \+ ([\d.]+) \* w\.g;/,
-    /if \(slot != null\) return ([\d.]+) \+ ([\d.]+) \* wxClear\(lon, lat, slot\);/],
-
-  ['les trois octaves',
-    /return ([\d.]+) \* vnoise\(p\) \+ ([\d.]+) \* vnoise\(p \* ([\d.]+)\) \+ ([\d.]+) \* vnoise\(p \* ([\d.]+)\);/,
-    /([\d.]+) \* vnoise\(x, y, z\)\s*\+ ([\d.]+) \* vnoise\(x\*([\d.]+), y\*[\d.]+, z\*[\d.]+\)\s*\+ ([\d.]+) \* vnoise\(x\*([\d.]+), y\*[\d.]+, z\*[\d.]+\);/],
-
-  ['le hachage',
-    /p = fract\(p \* ([\d.]+) \+ vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)\);\s*\n\s*p \*= ([\d.]+);/,
-    /x = fract\(fr\(x \* ([\d.]+) \+ ([\d.]+)\)\) \* (?:17)[\s\S]*?\+ ([\d.]+)\)\) \* 17;\s*\n\s*z = fract\(fr\(z \* [\d.]+ \+ ([\d.]+)\)\) \* ([\d.]+);/],
-
-  ['le décalage de la chance',
-    /vec3\(uDriftC \+ ([\d.]+), ([\d.]+), ([\d.]+)\)/,
-    /driftC \+ (\d+),\s*\n?\s*[\s\S]*?\+ (\d+),\s*\n?\s*[\s\S]*?\+ (\d+)\)/],
+  ['la déclinaison',
+    SKY, /decl: -([\d.]+) \* Math\.cos\(2 \* Math\.PI \* \(n \+ (\d+)\)/,
+    PY,  /-([\d.]+) \* math\.cos\(2 \* math\.pi \* \(n \+ (\d+)\)/],
 ];
 
 const num = s => Number(s);
 let bad = 0;
 
-for (const [label, reGl, reJs, altJs] of RULES) {
-  const a = GLSL.match(reGl);
-  const b = (altJs ?? SKY).match(reJs);
+for (const [label, srcA, reA, srcB, reB] of RULES) {
+  const a = srcA.match(reA), b = srcB.match(reB);
   if (!a || !b) {
-    console.error(`✗ ${label} — motif introuvable ${a ? 'côté JavaScript' : 'côté GLSL'}`);
+    console.error(`✗ ${label} — motif introuvable, ${a ? 'second' : 'premier'} fichier`);
     console.error('  (la formule a été réécrite : relire les deux fichiers, '
                 + 'puis corriger le motif ici)');
     bad++;
@@ -122,8 +51,7 @@ for (const [label, reGl, reJs, altJs] of RULES) {
   const same = va.length === vb.length && va.every((v, i) => v === vb[i]);
   if (!same) {
     console.error(`✗ ${label}`);
-    console.error(`    shader : ${va.join(', ')}`);
-    console.error(`    sky    : ${vb.join(', ')}`);
+    console.error(`    ${va.join(', ')}  contre  ${vb.join(', ')}`);
     bad++;
   } else {
     console.log(`✓ ${label.padEnd(30)} ${va.join(', ')}`);
@@ -131,8 +59,7 @@ for (const [label, reGl, reJs, altJs] of RULES) {
 }
 
 if (bad) {
-  console.error(`\n${bad} divergence(s). Le chiffre lu sous le réticule ne `
-              + 'décrit plus la couleur affichée.');
+  console.error(`\n${bad} divergence(s) : une copie ne suit plus l'autre.`);
   process.exit(1);
 }
 console.log('\nLe miroir tient.');

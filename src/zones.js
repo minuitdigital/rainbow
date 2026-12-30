@@ -1,219 +1,209 @@
 // =========================================================================
-//  LES ZONES ET LEURS OBSERVATEURS
+//  LES ZONES — les sommets de la carte, chacun son étiquette
 //
-//  Cinq fois par seconde : balayer l'écran, retenir les sommets du champ,
-//  les apparier aux zones vivantes (fondu au lieu de clignotement). Chaque
-//  zone porte un à cinq OBSERVATEURS, chacun avec son propre chiffre.
+//  Quelques fois par seconde : prendre les carrés les plus forts à l'écran,
+//  les apparier aux étiquettes vivantes. Une étiquette est PLANTÉE en
+//  longitude et latitude ; elle ne glisse que si le cœur de sa tache est
+//  nettement ailleurs. Le chiffre écrit est celui du carré, sans rien y
+//  ajouter. Le dessin est dans ink.js.
 // =========================================================================
 
-import { DEG, wrap180, geoVec } from './projection.js';
-import { view, scale, geoAt, slotNow, rig } from './view.js';
-import { rainbowIndex, ingredients, openFor, nearestLegend } from './sky.js';
-import { terrainAt } from './ground.js';
+import { DEG, RAD, wrap180, flatten, geoVec, matT } from './projection.js';
+import { view, centre, sx, sy, scale, couloir } from './view.js';
+import { openFor, sunElev, SUN_MAX } from './sky.js';
+import { shown, valueAt } from './carres.js';
+import { caseDe, pixCase, pixSous, centrePix } from './formes.js';
 
-/** Réassigné à chaque passe : liaison vive. */
+const NX = 360, N = NX * 180;
+const ECART = 170;              // px entre deux sommets
+const NAITRE = 600;             // ms : un sommet qui passe n'a pas d'étiquette
+const PAS = 3, PAUSE = 3000;    // le chiffre : 3 points au moins, 3 s au moins
+const LOIN = 1000, REPOS = 4000;   // ms : le cœur est ailleurs ; puis on ne bouge plus
+const OUVRE = 40, FERME = 90;   // px du piéton à la tache : le détail
+/** Moins d'étiquettes de près : on y lit la ville et sa position. */
+const combien = () => (view.zoom < 1.6 ? 6 : view.zoom < 3.5 ? 3 : 1);
+
+/**
+ * Les étiquettes vivantes, la plus ancienne en premier. Réassigné à chaque
+ * passe : liaison vive.
+ *    lon lat     où est le point ; tlon tlat : où il va
+ *    num         le chiffre écrit ; a : l'opacité
+ *    pres        px du piéton au bord de la tache
+ *    ouv         le détail est ouvert
+ *    dir min     le côté où regarder (0 = N, 2 = E), les minutes restantes
+ */
 export let zones = [];
+let attente = new Map();        // case d'un sommet nouveau -> depuis quand
 
-let nextId = 1;
-
-const hash01 = n => {
-  n = Math.imul(n ^ (n >>> 15), 2246822519);
-  n = Math.imul(n ^ (n >>> 13), 3266489917);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-};
-
-// -------------------------------------------------------- le chiffre porté
-
-/**
- * Pourcentage VOLONTAIREMENT POÉTIQUE : champ, horizon, accessibilité et
- * une chance propre à l'observateur (`luck`, distincte de la CHANCE du
- * champ) qui oscille sans raison. La durée, elle, est exacte.
- */
-function estimate(lon, lat, sun, drift, driftC, w, seed, simH, here, slot) {
-  const base = rainbowIndex(lon, lat, sun, drift, driftC, w, here, slot);
-  if (base <= 0.02) return null;
-
-  const ing = ingredients(lon, lat, sun, drift, driftC, here, w, slot);
-  const [acc, open] = terrainAt(lon, lat);
-  const luck = 0.5 + 0.5 * Math.sin(simH * (2 * Math.PI / 1.3) + seed * 6.2832);
-  const soft = 0.58 + 0.42 * (0.34 * open + 0.24 * acc + 0.42 * luck);
-
-  return {
-    v: Math.max(0.05, Math.min(0.99, base * soft)),
-    lon, lat,
-    gate: ing.gate, meteo: ing.meteo, legende: ing.legende, chance: ing.chance,
-    acc, open, luck,
-    min: ing.gate > 0 ? openFor(lon, lat, sun) : null   // fuite : porte fermée, pas d'horaire
-  };
-}
-
-const PHRASES = {
-  imminent: ['imminent'],
-  nul:      ['personne pour voir', 'pleine mer', 'nul témoin'],
-  chance:   ['au hasard', 'un pressentiment', 'rien ne le justifie'],
-  soleil:   ['soleil rasant', 'angle juste'],
-  averse:   ['averse en cours', "l'averse s'éloigne"],
-  horizon:  ['horizon ouvert', 'depuis la crête'],
-  trouee:   ['le soleil perce', 'ciel déchiré']
-};
-
-const pick = (k, seed) => {
-  const l = PHRASES[k];
-  return l[Math.floor(seed * 9973) % l.length];
-};
-
-/**
- * La phrase dit ce qui PORTE le chiffre, pas ce qu'il vaut. Si c'est la
- * légende, on cite la croyance du lieu.
- */
-function phraseFor(e, seed, w) {
-  if (e.v > 0.95) return pick('imminent', seed);
-  if (e.acc < 0.34) return pick('nul', seed);
-
-  // qui, des trois, porte réellement le chiffre ?
-  const pm = w.m * e.meteo, pl = w.l * e.legende, pc = w.c * e.chance;
-
-  if (pl >= pm && pl >= pc && e.legende > 0.35) {
-    const L = nearestLegend(e.lon, e.lat);
-    if (L) return L.dit;
-  }
-  if (pc >= pm && pc >= pl) return pick('chance', seed);
-
-  if (e.gate > 0.78) return pick('soleil', seed);
-  if (e.meteo > 0.88) return pick('averse', seed);
-  if (e.open > 0.86) return pick('horizon', seed);
-  return pick('trouee', seed);
+/** Le côté où regarder, à l'opposé du soleil : 0 = N, 2 = E… */
+function cote(lon, lat, sun) {
+  const d = sun.decl * DEG, p = lat * DEG, H = (lon - sun.sublon) * DEG;
+  const az = Math.atan2(-Math.sin(H) * Math.cos(d),
+                        Math.cos(p) * Math.sin(d) - Math.sin(p) * Math.cos(d) * Math.cos(H)) * RAD;
+  return Math.round((az + 180) / 45) % 8;
 }
 
 // ------------------------------------------------------------- le balayage
 
-function makePoints(id) {
-  const pts = [];
-  for (let i = 0; i < 5; i++) {
-    pts.push({
-      seed: hash01(id * 7919 + i * 104729),
-      ang: hash01(id * 131 + i * 977) * 6.2832,
-      rf: i === 0 ? 0 : 0.30 + 0.55 * hash01(id * 13 + i * 37),
-      on: 0, est: null, phrase: ''
-    });
-  }
-  return pts;
+/** Une passe sur l'écran : px de chaque case de 1° allumée, calculés une fois. */
+function regard() {
+  const Rt = matT(view.R), px = new Map();
+  const cx = view.W / 2 + view.ox, cy = view.H / 2;
+  /** { x, y, d } : le centre de la case à l'écran, son bord au piéton ; null hors de l'écran. */
+  const at = i => {
+    let q = px.get(i);
+    if (q !== undefined) return q;
+    const f = flatten(Rt, geoVec(i % NX - 179.5, Math.floor(i / NX) - 89.5));
+    const x = sx(f[0]), y = sy(f[1]);
+    q = Math.abs(f[2]) > 179.1 || x < 0 || y < 0 || x > view.W || y > view.H ? null
+      : { x, y, d: Math.max(0, Math.hypot(x - cx, y - cy) - 0.7 * DEG * scale()) };
+    px.set(i, q);
+    return q;
+  };
+  return at;
 }
 
-/** Les sommets du champ visibles à l'écran, espacés d'au moins 150 px. */
-function findPeaks(sun, drift, driftC, w, here, slot) {
-  // LE PAS VIENT DE LA MACHINE : le coût monte comme son carré.
-  const step = rig().probe, found = [];
-  for (let py = step * 0.5; py < view.H; py += step) {
-    for (let px = step * 0.5; px < view.W; px += step) {
-      const g = geoAt(px, py);
-      if (!g) continue;
-      const v = rainbowIndex(g[0], g[1], sun, drift, driftC, w, here, slot);
-      if (v > 0.55) found.push({ px, py, v, lon: g[0], lat: g[1] });
-    }
+const voisines = i => {
+  const x = i % NX, out = [];
+  for (let dy = -NX; dy <= NX; dy += NX) {
+    if (i - x + dy < 0 || i - x + dy >= N) continue;
+    for (let dx = -1; dx <= 1; dx++) if (dx || dy) out.push(i - x + dy + (x + dx + NX) % NX);
   }
-  found.sort((a, b) => b.v - a.v);
+  return out;
+};
 
-  const peaks = [];
-  for (const c of found) {
-    if (peaks.length >= 12) break;
-    let far = true;
-    for (const p of peaks)
-      if (Math.hypot(p.px - c.px, p.py - c.py) < 150) { far = false; break; }
-    if (far) peaks.push(c);
-  }
+/** Les cases de proche en proche depuis i, tant que `garde` dit oui. */
+function repandre(i, garde) {
+  const vu = new Set([i]), pile = [i];
+  while (pile.length) for (const j of voisines(pile.pop()))
+    if (!vu.has(j) && garde(j)) { vu.add(j); pile.push(j); }
+  return vu;
+}
 
-  // Rayon apparent : on marche vers l'extérieur jusqu'à la mi-hauteur.
-  for (const p of peaks) {
-    let sum = 0;
-    for (let k = 0; k < 8; k++) {
-      const a = k * Math.PI / 4;
-      let r = 24;
-      for (; r < 400; r += 24) {
-        const g = geoAt(p.px + Math.cos(a) * r, p.py + Math.sin(a) * r);
-        if (!g) break;
-        if (rainbowIndex(g[0], g[1], sun, drift, driftC, w, here, slot) < p.v * 0.5) break;
-      }
-      sum += r;
+// La tache d'un sommet : ce qui tient à lui et vaut au moins sa moitié. Il n'y
+// a pas de seuil : sans cette limite, les carrés pâles couvriraient un continent.
+const tient = (sommet, v) => v <= sommet && v * 2 >= sommet;
+const tache = (p, at) => repandre(p.i, j => tient(p.v, shown[j]) && at(j));
+
+/**
+ * Les sommets à l'écran, du plus fort au plus faible, à ECART px au moins :
+ * des cases sans voisine plus forte. Un plateau n'en est qu'un, à son milieu.
+ */
+function sommets(at) {
+  const fini = new Uint8Array(N), cand = [], seuil = view.look.seuil * 100;
+  for (let i = 0; i < N; i++) {
+    if (!shown[i] || shown[i] < seuil || fini[i] || !at(i)) continue;
+    const v = shown[i], plateau = repandre(i, j => shown[j] === v);
+    let haut = true, mx = 0, my = 0, n = 0;
+    for (const j of plateau) {
+      fini[j] = 1;
+      if (haut && voisines(j).some(k => shown[k] > v)) haut = false;
+      const q = at(j);
+      if (q) { mx += q.x; my += q.y; n++; }
     }
-    p.r = sum / 8;
+    if (!haut) continue;
+    let best = i, bd = Infinity;
+    for (const j of plateau) {
+      const q = at(j), d = q ? Math.hypot(q.x - mx / n, q.y - my / n) : Infinity;
+      if (d < bd) { bd = d; best = j; }
+    }
+    // Le milieu du pixel affiché, et non de la case de 1° ; q reste assez juste.
+    const [lon, lat] = centrePix(...pixCase(best)), q = at(best);
+    cand.push({ i: best, v, x: q.x, y: q.y, lon, lat });
   }
-  return peaks;
+  // À égalité, le plus près du piéton : l'ordre ne dépend pas du balayage.
+  cand.sort((a, b) => b.v - a.v || at(a.i).d - at(b.i).d);
+  // La tache où se tient le piéton passe d'abord, sauf si une tache deux fois
+  // plus forte est à côté.
+  const v = Math.round(valueAt(...centre()) * 100), moi = caseDe(...centre());
+  const la = v && cand.filter(c => tient(c.v, v)).sort((a, b) => at(a.i).d - at(b.i).d)
+    .find(c => tache(c, at).has(moi));
+  if (la && !cand.some(c => c.v > 2 * la.v && Math.hypot(c.x - la.x, c.y - la.y) < ECART)) cand.unshift(la);
+  const out = [];
+  for (const c of cand) {
+    if (out.length >= combien()) break;
+    if (out.every(p => Math.hypot(p.x - c.x, p.y - c.y) >= ECART)) out.push(c);
+  }
+  for (const p of out) {
+    p.cases = tache(p, at);
+    p.pres = Infinity;
+    for (const j of p.cases) p.pres = Math.min(p.pres, at(j).d);
+  }
+  return out;
+}
+
+/** Le chiffre d'un point : il ne change que de 3 points au moins, toutes les 3 s au plus. */
+function chiffre(o, now) {
+  const n = Math.round(valueAt(o.tlon, o.tlat) * 100);
+  if (o.num == null || (n && Math.abs(n - o.num) >= PAS && now - o.numAt >= PAUSE)) { o.num = n; o.numAt = now; }
+  return Math.abs(n - o.num) >= PAS;            // il reste à changer
 }
 
 /**
- * Une passe : détection, appariement, fondu, observateurs. Cinq fois par
- * seconde ; le tracé suit chaque image (points rangés en lon/lat).
+ * Une passe : les sommets, l'appariement, les glissades, les fondus. `sun` :
+ * celui de l'instant. true tant qu'il faut repasser sans attendre un geste.
  */
-export function scan(sun, drift, driftC, simH, w, here) {
-  // Un seul pas de temps pour toute la passe : elle décrit UN instant.
-  const slot = slotNow();
-  const peaks = findPeaks(sun, drift, driftC, w, here, slot);
+export function scan(sun) {
+  const now = performance.now(), at = regard(), P = sommets(at);
+  let vit = false;
 
-  // Appariement géographique avec les zones déjà vivantes.
-  const free = zones.slice();
-  for (const p of peaks) {
-    let best = null, bd = 14;                     // 14° de tolérance
-    for (const z of free) {
-      const d = Math.hypot(wrap180(z.lon - p.lon), z.lat - p.lat);
-      if (d < bd) { bd = d; best = z; }
-    }
-    if (best) {
-      free.splice(free.indexOf(best), 1);
-      best.lon += wrap180(p.lon - best.lon) * 0.45;
-      best.lat += (p.lat - best.lat) * 0.45;
-      best.r += (p.r - best.r) * 0.35;
-      best.peak = p.v;
-      best.seen = true;
-    } else {
-      const id = nextId++;
-      zones.push({ id, lon: p.lon, lat: p.lat, r: p.r, peak: p.v,
-                   a: 0, seen: true, pts: makePoints(id) });
-    }
-  }
-
-  // Celles qu'on n'a pas revues s'effacent, puis s'en vont.
-  for (const z of zones) if (!z.seen) z.a = Math.max(0, z.a - 0.12);
-  zones = zones.filter(z => z.seen || z.a > 0.01);
-
-  // Combien de points, où, et ce qu'ils valent.
   for (const z of zones) {
-    z.a = z.seen ? Math.min(1, z.a + 0.18) : z.a;
-    const n = Math.max(1, Math.min(5, Math.round(z.r / 90)));
-    const rg = (z.r / scale()) * 58;              // rayon écran → degrés
-    const cl = Math.max(0.2, Math.cos(z.lat * DEG));
-    for (let i = 0; i < z.pts.length; i++) {
-      const pt = z.pts[i];
-      pt.on += ((i < n ? 1 : 0) - pt.on) * 0.22;
-      pt.lat = z.lat + pt.rf * rg * Math.sin(pt.ang);
-      pt.lon = wrap180(z.lon + pt.rf * rg * Math.cos(pt.ang) / cl);
-      pt.est = estimate(pt.lon, pt.lat, sun, drift, driftC, w, pt.seed, simH, here, slot);
-      pt.phrase = pt.est ? phraseFor(pt.est, pt.seed, w) : '';
-    }
+    z.p = null;
+    if (z.X == null) { z.seen = true; vit = true; continue; }     // pas encore tracée
     z.seen = false;
+    if (z.X < -60 || z.Y < -60 || z.X > view.W + 60 || z.Y > view.H + 60) { z.a = 0; continue; }
+    // Son sommet : le plus proche, à moins de 170 px ou dans la même tache.
+    let p = null, bd = Infinity;
+    const ici = caseDe(z.tlon, z.tlat);
+    for (const q of P) {
+      const d = Math.hypot(q.x - z.X, q.y - z.Y);
+      if (!q.z && d < bd && (d < ECART || q.cases.has(ici))) { bd = d; p = q; }
+    }
+    if (!p) continue;
+    [z.tlon, z.tlat] = centrePix(...pixSous(z.tlon, z.tlat));     // le pixel s'est divisé : au milieu du nouveau
+    const v = Math.round(valueAt(z.tlon, z.tlat) * 100);
+    if (p.v - v >= PAS) z.loin ??= now; else z.loin = null;
+    if (z.loin) vit = true;
+    // Le point est sorti de la tache, ou le cœur est ailleurs depuis une seconde.
+    if (v * 2 < p.v || (z.loin && now - z.loin >= LOIN && now - (z.glisse ?? -1e9) >= REPOS)) {
+      z.tlon = p.lon; z.tlat = p.lat; z.glisse = now; z.loin = null; z.numAt = -1e9;
+    }
+    z.seen = true; z.p = p; p.z = z; z.pres = p.pres;
   }
-}
 
-// ------------------------------------------------------------ l'arc-en-ciel
-// Le point le plus fort de TOUTE la Terre, flaque à 1 (`here` null).
-// Un degré, puis un dixième autour du meilleur : ~40 ms par appui.
-// Entre égaux (plafond à 1), le plus proche du piéton.
+  // Les nouvelles, si aucune étiquette vivante n'est à côté.
+  const neuves = new Map();
+  for (const p of P) {
+    if (p.z || zones.some(z => z.seen && z.X != null && Math.hypot(z.X - p.x, z.Y - p.y) < ECART)) continue;
+    const t = attente.get(p.i) ?? now;
+    neuves.set(p.i, t);
+    vit = true;
+    if (now - t < NAITRE) continue;
+    zones.push({ lon: p.lon, lat: p.lat, tlon: p.lon, tlat: p.lat, a: 0, seen: true, p, pres: p.pres, X: p.x, Y: p.y });
+  }
+  attente = neuves;
 
-export function brightest(sun, drift, driftC, w, here) {
-  const slot = slotNow();
-  let best = { v: -1, d: 9, lon: 0, lat: 0 };
-  const probe = (lon, lat) => {
-    const v = rainbowIndex(lon, lat, sun, drift, driftC, w, null, slot);
-    if (v < best.v - 1e-3) return;
-    const g = geoVec(lon, lat);
-    const d = (g[0] - here[0]) ** 2 + (g[1] - here[1]) ** 2 + (g[2] - here[2]) ** 2;
-    if (v > best.v + 1e-3 || d < best.d) best = { v, d, lon, lat };
-  };
-  for (let lat = -89.5; lat < 90; lat += 1)
-    for (let lon = -179.5; lon < 180; lon += 1) probe(lon, lat);
-  const { lon: l0, lat: b0 } = best;
-  for (let lat = b0 - 1; lat <= b0 + 1; lat += 0.1)
-    for (let lon = l0 - 1; lon <= l0 + 1; lon += 0.1)
-      if (Math.abs(lat) < 90) probe(wrap180(lon), lat);
-  return best;
+  // Deux points qui ont glissé l'un vers l'autre : le plus faible s'efface.
+  const rang = zones.filter(z => z.seen && z.p).sort((a, b) => b.p.v - a.p.v);
+  rang.forEach((z, i) => {
+    if (rang.slice(0, i).some(o => o.seen && Math.hypot(o.X - z.X, o.Y - z.Y) < ECART)) z.seen = false;
+  });
+
+  // Une seule ouverte ; elle le reste jusqu'à ce qu'on s'en éloigne vraiment.
+  const vues = zones.filter(z => z.seen);
+  const ouverte = vues.find(z => z.ouv && z.pres < FERME)
+    || vues.filter(z => z.pres < OUVRE).sort((a, b) => a.pres - b.pres)[0];
+  for (const z of zones) z.ouv = z === ouverte;
+
+  for (const z of zones) {
+    z.a = z.seen ? Math.min(1, z.a + 0.2) : Math.max(0, z.a - 0.15);
+    if (z.a < 1) vit = true;
+    if (!z.seen) continue;
+    if (chiffre(z, now)) vit = true;
+    const h = sunElev(z.tlon, z.tlat, sun);
+    z.dir = h > 0 && h <= SUN_MAX ? cote(z.tlon, z.tlat, sun) : null;
+    z.min = openFor(z.tlon, z.tlat, sun, ...couloir());
+  }
+  zones = zones.filter(z => z.a > 0.01);
+  return vit;
 }

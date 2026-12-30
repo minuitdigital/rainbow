@@ -6,12 +6,9 @@
 //  par pixel.
 // =========================================================================
 
-import { view, scale, drift, driftChance, detail, fine, seuil,
-         beliefWeights, centreVec, coastWidth } from './view.js';
-import { VERTEX, FRAGMENT, MAX_LEGENDS } from './shader.js';
-import { LEGEND_POINTS } from './sky.js';
-import { LEGEND_FLOOR } from './legends.js';
-import { weatherPixels } from './weather.js';
+import { view, scale, detail, couloir } from './view.js';
+import { VERTEX, FRAGMENT } from './shader.js';
+import { initCotes, tracerCotes } from './cotes.js';
 
 let gl = null;
 const U = {};
@@ -47,13 +44,8 @@ function timerRead() {
   timerBusy = false;
 }
 
-const UNIFORMS = ['uRes', 'uScale', 'uOx', 'uRot', 'uDecl', 'uSublon',
-                  'uDrift', 'uDriftC', 'uDetail', 'uFine', 'uSeuil', 'uFranges',
-                  'uBelief', 'uHere',
-                  'uSat', 'uTache', 'uGrey', 'uPorte', 'uCouloir', 'uSea', 'uLand',
-                  'uLegN', 'uOff', 'uLegP', 'uLegQ', 'uLegR', 'uField', 'uMask',
-                  'uWx', 'uWxOn', 'uSlot', 'uWxN',
-                  'uPass', 'uPixN', 'uPix', 'uPal', 'uCoast'];
+const UNIFORMS = ['uRes', 'uScale', 'uOx', 'uCy', 'uLon', 'uDecl', 'uSublon', 'uDetail',
+                  'uPorte', 'uCouloir', 'uBornes', 'uSea', 'uLand', 'uOff', 'uField'];
 
 /**
  * Textures BLANCHES 1×1 d'attente, liées dès le départ : sans elles, écran
@@ -135,14 +127,7 @@ export function initMap(canvas, onReady, note = () => {}) {
 
   for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
   gl.uniform1i(U.uField, 1);
-  gl.uniform1i(U.uMask, 2);
-  gl.uniform1i(U.uWx, 3);
-  gl.uniform1i(U.uPix, 4);              // PIXEL
-
-  // L'unité 0 est libre.
-  placeholder(1); placeholder(2);
-  emptyWeather();
-  uploadLegends();
+  placeholder(1);
 
   // fetch pour suivre la progression, puis RETOUR À UNE BALISE IMAGE par
   // un blob : createImageBitmap change l'orientation sur certains pilotes
@@ -187,96 +172,15 @@ export function initMap(canvas, onReady, note = () => {}) {
       onReady();
     }
   };
-  load('data/field.png', 1, true, 'relief');
-  load('data/mask.png', 2, false, 'masque');
+  initCotes(gl, onReady);
+  // D'abord un petit relief (0,2 Mo) pour que la carte soit là tout de suite, puis le vrai.
+  load('data/field-petit.png', 1, true, 'relief').then(() => load('data/field.png', 1, true, 'relief'));
 
   return true;
 }
 
-// ================================================== LA GRILLE MÉTÉO
-//  Texture EN COUCHES, un pas de temps par couche. L'atlas vertical les
-//  rend contiguës : un seul versement, sans recopie.
-
-let wxTex = null, wxLayers = 0;
-
-
-function bindWeather() {
-  gl.activeTexture(gl.TEXTURE0 + 3);
-  if (!wxTex) wxTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, wxTex);
-}
-
-/**
- * Couche 1×1 d'attente : un sampler2DArray sans texture est indéfini (noir
- * ou plantage selon le pilote). Même précaution que le piège n°2.
- */
-function emptyWeather() {
-  bindWeather();
-  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0,
-                gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-}
-
-/**
- * À chaque relevé. false si le GPU refuse autant de couches : la page
- * retombe sur son bruit.
- */
-export function uploadWeather() {
-  const w = weatherPixels();
-  if (!w || !gl) return false;
-
-  const max = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
-  if (w.nt > max) {
-    console.warn('météo : %d couches demandées, %d disponibles', w.nt, max);
-    return false;
-  }
-
-  bindWeather();
-  // Pas de retournement : le fichier est rangé sud en premier.
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w.nx, w.ny, w.nt, 0,
-                gl.RGBA, gl.UNSIGNED_BYTE,
-                new Uint8Array(w.px.buffer, w.px.byteOffset, w.px.length));
-
-  // REPEAT EN LONGITUDE, sinon l'antiméridien lit le bord au lieu d'en
-  // face. Pas de mipmap : la grille est déjà plus grossière que l'écran.
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-
-  wxLayers = w.nt;
-  return true;
-}
-
-/** Versées une fois. Au-delà de MAX_LEGENDS (shader.js), ignorées. */
-function uploadLegends() {
-  const n = Math.min(LEGEND_POINTS.length, MAX_LEGENDS);
-  const pos = new Float32Array(MAX_LEGENDS * 4);
-  const rad = new Float32Array(MAX_LEGENDS);
-  const reach = new Float32Array(MAX_LEGENDS);
-  for (let i = 0; i < n; i++) {
-    const l = LEGEND_POINTS[i];
-    pos[i*4] = l.v[0]; pos[i*4+1] = l.v[1]; pos[i*4+2] = l.v[2];
-    pos[i*4+3] = l.f;
-    rad[i] = l.q;
-    // Où f · exp(−d²/q) retombe au plancher : d² = q · ln(f / plancher).
-    // Au-delà, le shader ne calcule rien.
-    reach[i] = l.f > LEGEND_FLOOR ? l.q * Math.log(l.f / LEGEND_FLOOR) : 0;
-  }
-  gl.uniform1i(U.uLegN, n);
-  gl.uniform4fv(U.uLegP, pos);
-  gl.uniform1fv(U.uLegQ, rad);
-  gl.uniform1fv(U.uLegR, reach);
-  if (LEGEND_POINTS.length > MAX_LEGENDS)
-    console.warn('légendes : %d au-delà de la place réservée, ignorées',
-                 LEGEND_POINTS.length - MAX_LEGENDS);
-}
-
-export function paint(canvas, sun, slot) {
+/** `sun` : celui de l'heure de la carte (`sunOf`, carres.js). */
+export function paint(canvas, sun) {
   // Relever AVANT de poser la suivante.
   timerRead();
 
@@ -288,108 +192,33 @@ export function paint(canvas, sun, slot) {
     return;
   }
   const timed = timerStart();
-  draw(canvas, sun, slot, cutMask());
+  draw(canvas, sun, view.cut.relief ? 1 : 0);
   if (timed) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); timerBusy = true; }
 }
 
-/** Les coupures de l'admin, en bits pour `uOff` — voir shader.js. */
-function cutMask() {
-  const sc = view.cut;
-  return (sc.relief ? 1 : 0) | (sc.tache ? 2 : 0) | (sc.grain ? 32 : 0);
-}
-
-// ================================================== PIXEL — LA TACHE EN PETIT
-//  Option P, à l'essai contre A (`view.pix`) : la tache calculée un fragment
-//  par BLOC dans une petite texture, relue sans lissage. Tout ce qui porte
-//  le mot PIXEL se retire d'un bloc quand on aura choisi.
-
-let pixTex = null, pixFbo = null, pixW = 0, pixH = 0;
-
-function pixTarget(w, h) {
-  if (!pixTex) {
-    pixTex = gl.createTexture();
-    pixFbo = gl.createFramebuffer();
-  }
-  gl.activeTexture(gl.TEXTURE0 + 4);
-  gl.bindTexture(gl.TEXTURE_2D, pixTex);
-  if (w === pixW && h === pixH) return;
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, pixFbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pixTex, 0);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  pixW = w; pixH = h;
-}
-
-/**
- * Passe 1. Bloc en pixels de PAGE, pour garder sa taille quand `glsMove`
- * baisse la résolution.
- */
-function drawPixels(canvas, off) {
-  const n = view.pix * canvas.width / view.W;
-  const w = Math.ceil(canvas.width / n), h = Math.ceil(canvas.height / n);
-  pixTarget(w, h);
-  // DÉLIER la texture PIXEL pendant la passe : WebGL refuse d'écrire dans
-  // une texture qu'un sampler pourrait lire.
-  gl.bindTexture(gl.TEXTURE_2D, null);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, pixFbo);
-  gl.viewport(0, 0, w, h);
-  gl.uniform1i(U.uPass, 1);
-  gl.uniform1f(U.uPixN, n);
-  gl.uniform1i(U.uOff, off | 1);        // pas de relief dans la tache
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, pixTex);
-  gl.uniform1i(U.uPass, 2);
-}
-
-function draw(canvas, sun, slot, off) {
+function draw(canvas, sun, off) {
   gl.uniform2f(U.uRes, canvas.width, canvas.height);
   // Pixels du calque par pixel de page : dpr, réduit par `gls` s'il y a lieu.
   gl.uniform1f(U.uScale, scale() * canvas.width / view.W);
   gl.uniform1f(U.uOx, view.ox * canvas.width / view.W);
-  gl.uniformMatrix3fv(U.uRot, false, view.R);
+  gl.uniform1f(U.uCy, view.cy);
+  gl.uniform1f(U.uLon, view.lon);
   gl.uniform1f(U.uDecl, sun.decl);
   gl.uniform1f(U.uSublon, sun.sublon);
-  gl.uniform1f(U.uDrift, drift());
-  gl.uniform1f(U.uDriftC, driftChance());
   gl.uniform1f(U.uDetail, detail());
-  gl.uniform1f(U.uFine, fine());
-  gl.uniform1f(U.uSeuil, seuil());
-  gl.uniform1f(U.uFranges, view.look.franges);
-  const w = beliefWeights();
-  gl.uniform3f(U.uBelief, w.m, w.l, w.c);
-  // Le piéton, centre de la flaque de chance : le centre de l'écran.
-  const p = centreVec();
-  gl.uniform3f(U.uHere, p[0], p[1], p[2]);
-  gl.uniform1f(U.uSat, view.look.sat);
-  gl.uniform1f(U.uTache, view.look.tache);
-  gl.uniform1f(U.uGrey, view.look.grey);
   gl.uniform1f(U.uPorte, view.look.porte);
   gl.uniform2f(U.uCouloir, view.look.pas, view.look.trait);
+  gl.uniform2f(U.uBornes, ...couloir());
   gl.uniform1f(U.uSea, view.look.sea);
   gl.uniform1f(U.uLand, view.look.land);
 
-  // Grille arrivée ET versée. slot null = mode dev : bruit fractal.
-  const wxOk = slot != null && wxLayers > 0;
-  gl.uniform1f(U.uWxOn, wxOk ? 1 : 0);
-  gl.uniform1f(U.uSlot, wxOk ? slot : 0);
-  gl.uniform1f(U.uWxN, wxLayers || 1);
-  gl.uniform1f(U.uPal, view.pal);
-  // COTES dans le shader : la même épaisseur que l'encre, en pixels du calque.
-  gl.uniform1f(U.uCoast, view.coasts === 'shader' ? coastWidth() * canvas.width / view.W : 0);
-
-  if (view.pix > 1) drawPixels(canvas, off);          // PIXEL
-  else gl.uniform1i(U.uPass, 0);
   gl.uniform1i(U.uOff, off);
 
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(1, 1, 1, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  tracerCotes(canvas);
 }
 
 // ==================================================== LE SHADER EN DÉTAIL
@@ -397,23 +226,19 @@ function draw(canvas, sun, slot, off) {
 //  la fin du travail. Fige la page 1 à 3 s : à la demande seulement. Vaut
 //  pour la vue du moment.
 
-const VARIANTS = [['tout', 0], ['socle', 1 | 2], ['relief', 1], ['tache', 2],
-                  ['grain', 32], ['chance', 4], ['météo', 8], ['légendes', 16]];
+const VARIANTS = [['tout', 0], ['socle', 1]];
 
-export function profileShader(canvas, sun, slot) {
+export function profileShader(canvas, sun) {
   const px = new Uint8Array(4);
   const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const t = {};
   for (const [name, off] of VARIANTS) {
-    draw(canvas, sun, slot, off); sync();          // à blanc
+    draw(canvas, sun, off); sync();          // à blanc
     let n = 0;
     const t0 = performance.now();
-    do { draw(canvas, sun, slot, off); n++; sync(); }
+    do { draw(canvas, sun, off); n++; sync(); }
     while (n < 3 || (n < 40 && performance.now() - t0 < 250));
     t[name] = (performance.now() - t0) / n;
   }
-  const d = k => Math.max(0, t.tout - t[k]);
-  return { tout: t.tout, socle: t.socle, relief: d('relief'), tache: d('tache'),
-           grain: d('grain'), chance: d('chance'), 'météo': d('météo'),
-           'légendes': d('légendes') };
+  return { tout: t.tout, socle: t.socle, relief: Math.max(0, t.tout - t.socle) };
 }

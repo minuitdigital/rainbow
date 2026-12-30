@@ -1,216 +1,149 @@
 // =========================================================================
 //  LA VRAIE MÉTÉO
 //
-//  La grille Open-Meteo : chargement, fraîcheur, lecture. Aucune dépendance.
-//  Miroir du shader : les deux lisent les mêmes octets et doivent dire la
-//  même chose. Sans réseau ni fichier, RIEN NE CASSE : retour au bruit.
+//  Les notes du robot (build/make_notes.py), un petit fichier par heure UTC, toute la
+//  Terre : chargement, lecture. Aucune dépendance. Une heure qui manque est dite absente,
+//  la pluie est alors simulée (carres.js) : sans réseau ni fichier, RIEN NE CASSE.
 // =========================================================================
 
-// data/weather.png : atlas VERTICAL de 32 pas de 3 h (360 × 5 760), chaque
-// tranche contiguë. LIGNE 0 = LATITUDE -89,5 : l'image paraît à l'envers,
-// c'est voulu (envoyée sans retournement, le shader lit v = (lat+90)/180).
-//
-//      R   la pluie DU VOISINAGE, dilatée d'une case (l'arc se voit à côté
-//          de l'averse, pas dessous)
-//      G   la clarté directe : des rayons non interceptés arrivent-ils ici
-//      B   la pluie locale, pour les étiquettes
+const META = 'data/heures.json';
+const HEURE = 3600000;
 
-const PNG = 'data/weather.png';
-const META = 'data/weather.json';
+/** On redemande la fiche toutes les heures : le robot passe quatre fois par jour, à des heures incertaines. */
+const REFRESH_MS = HEURE;
+/** Un fichier d'heure manqué se redemande au bout d'une minute. */
+const REESSAI_MS = 60000;
+/** Un réseau qui ne répond plus ne doit pas laisser l'heure en attente pour toujours. */
+const PATIENCE_MS = 20000;
 
-/** Le fichier couvre 96 h ; on le redemande toutes les 6 h. */
-const REFRESH_MS = 6 * 3600 * 1000;
+const CASES = 2880 * 1440;
 
 /**
- * La grille en mémoire, ou null tant qu'elle n'est pas là.
- *
- *    px      Uint8Array RGBA, nt tranches de ny lignes de nx pixels
- *    t0      millisecondes UTC du premier pas de temps
- *    stepMs  la durée d'un pas
+ * Le relevé, ou null tant qu'il n'est pas là : `made`, le passage du modèle ; `k0` et `k1`,
+ * sa première et sa dernière heure, en heures depuis 1970. Chacune couvre l'heure qui PRÉCÈDE.
  */
 let grid = null;
 
-/** Appelé quand la grille arrive ou change. Posé par initWeather. */
+/** Par heure : { n, va, at } : ses notes (null : en route ; false : absente), une demande en cours, l'heure de l'échec. */
+let heures = new Map();
+let voulue = 0;                              // la dernière heure demandée
+
+/** Appelé quand le relevé ou une heure arrive, ou manque. Posé par initWeather. */
 let onArrival = () => {};
 
-/** Où en est le téléchargement. Posé par initWeather également. */
-let note = () => {};
-
 let checking = false, checkedAt = 0;
-
-/**
- * UN HORODATAGE SANS FUSEAU EST UNE HEURE LOCALE pour Date.parse, et
- * Open-Meteo en rend. Le script pose le Z ; ceci couvre les autres cas.
- */
-function utcOf(s) {
-  if (typeof s !== 'string') return NaN;
-  const t = /Z$|[+-]\d{2}:?\d{2}$/.test(s) ? s
-          : s.length === 16 ? s + ':00Z'
-          : s + 'Z';
-  return Date.parse(t);
-}
-
-/** La grille est-elle utilisable ? */
-export const hasWeather = () => grid !== null;
-
-/** Octets et dimensions, pour la texture en couches de map.js. */
-export const weatherPixels = () => grid;
-
-/**
- * Position dans la prévision, en pas fractionnaires, bornée : passé la fin
- * on répète le dernier pas en attendant le relevé suivant.
- */
-export function weatherSlot(ms) {
-  if (!grid) return 0;
-  const k = (ms - grid.t0) / grid.stepMs;
-  return k < 0 ? 0 : k > grid.nt - 1 ? grid.nt - 1 : k;
-}
-
-/** Le dernier pas de temps couvert, en heures depuis maintenant. */
-export function weatherReach(ms) {
-  return grid ? (grid.t0 + (grid.nt - 1) * grid.stepMs - ms) / 3600000 : null;
-}
 
 /** La raison du dernier échec, ou null quand tout va bien. */
 let trouble = null;
 
-/** Pour le registre DONNÉES. Sans grille, `trouble` dit pourquoi. */
-export function weatherInfo() {
-  return {
-    grid: grid && { t0: grid.t0, nt: grid.nt, nx: grid.nx, ny: grid.ny,
-                    made: grid.made, stepMs: grid.stepMs },
-    trouble,
-    checkedAt,
-    nextCheck: checkedAt ? checkedAt + REFRESH_MS : 0
-  };
-}
+/** Le relevé est-il là ? */
+export const hasWeather = () => grid !== null;
 
-// ---------------------------------------------------------- la lecture
-// BILINÉAIRE EN ESPACE, LINÉAIRE EN TEMPS, comme le GPU : sinon le chiffre
-// du réticule ne décrit plus la couleur affichée.
+/** Pas encore de réponse : ni vraie météo, ni aveu qu'elle manque. */
+export const enAttente = () => !grid && !checkedAt;
 
-/** Un canal, en un point et à un pas de temps entier. Bilinéaire. */
-function tap(ch, lon, lat, k) {
-  const { nx, ny, px } = grid;
+/** Pour le registre DONNÉES. Sans relevé, `trouble` dit pourquoi. */
+export const weatherInfo = () =>
+  ({ grid, trouble, nextCheck: checkedAt ? checkedAt + REFRESH_MS : 0 });
 
-  // Les centres de case sont à -179,5 ... 179,5 : d'où le demi-pixel.
-  let u = (lon + 180) / 360 * nx - 0.5;
-  const v = Math.min(ny - 1.001, Math.max(0, (lat + 90) / 180 * ny - 0.5));
-
-  u = ((u % nx) + nx) % nx;                    // la longitude s'enroule
-  const x0 = Math.floor(u), y0 = Math.floor(v);
-  const fx = u - x0, fy = v - y0;
-  const x1 = (x0 + 1) % nx, y1 = y0 + 1;
-
-  const base = k * ny * nx;
-  const at = (x, y) => px[(base + y * nx + x) * 4 + ch];
-
-  const a = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
-  const b = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
-  return (a + (b - a) * fy) / 255;
-}
-
-/** Un canal à un instant quelconque ; `slot` vient de `weatherSlot`. */
-function sample(ch, lon, lat, slot) {
-  const k0 = Math.floor(slot), f = slot - k0;
-  const k1 = Math.min(grid.nt - 1, k0 + 1);
-  const a = tap(ch, lon, lat, k0);
-  return f <= 0 ? a : a + (tap(ch, lon, lat, k1) - a) * f;
-}
-
-/** La pluie du voisinage : de l'eau en suspension quelque part par ici. */
-export const wxRain = (lon, lat, slot) => grid ? sample(0, lon, lat, slot) : 0;
-
-/** La clarté : des rayons directs arrivent-ils jusqu'ici. */
-export const wxClear = (lon, lat, slot) => grid ? sample(1, lon, lat, slot) : 0;
-// ------------------------------------------------------------ l'arrivée
+const demander = async url => {
+  const res = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(PATIENCE_MS) });
+  if (!res.ok) throw new Error(url.split('?')[0] + ' : ' + res.status);
+  return res;
+};
 
 /**
- * Lire les octets d'un PNG passe par un canvas ; `createImageBitmap`
- * décompresse hors du fil principal.
+ * Une heure : seulement les cases de 0,125° qui valent quelque chose, { i, v }, i de 0 à
+ * 2880 x 1440 (ligne 0 au sud), v de 1 à 255. Le fichier, en gzip : leur nombre (4 octets),
+ * les v, puis les écarts entre les i, sept bits par octet. Lève si le fichier est abîmé.
  */
-async function decode(url) {
-  const res = await fetch(url, { cache: 'no-cache' });
-  if (!res.ok) throw new Error('weather.png : ' + res.status);
-
-  // Octets comptés au passage, pour afficher la progression.
-  const total = +res.headers.get('content-length') || 0;
-  const chunks = [];
-  let got = 0;
-  const reader = res.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    note('météo', { got, total });
+async function lire(k, made) {
+  const nom = new Date(k * HEURE).toISOString().slice(0, 13).replace(/\D/g, '');
+  const res = await demander(`data/heures/${nom}.bin?${made}`);
+  const o = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const nb = new DataView(o.buffer).getUint32(0, true);
+  if (4 + 2 * nb > o.length) throw new Error(nom + ' : fichier abîmé');
+  const i = new Int32Array(nb);
+  let q = 4 + nb, at = 0;
+  for (let j = 0; j < nb; j++) {
+    let x = 0, d = 0;
+    for (;;) { const c = o[q++]; x |= (c & 127) << d; if (!(c > 127)) break; d += 7; }
+    i[j] = at += x;
   }
-
-  const blob = new Blob(chunks);
-  const bmp = await createImageBitmap(blob);
-
-  const cv = document.createElement('canvas');
-  cv.width = bmp.width;
-  cv.height = bmp.height;
-  const g = cv.getContext('2d', { willReadFrequently: false });
-  g.drawImage(bmp, 0, 0);
-  bmp.close?.();
-  return { data: g.getImageData(0, 0, cv.width, cv.height).data,
-           w: cv.width, h: cv.height };
+  if (q !== o.length || at >= CASES) throw new Error(nom + ' : fichier abîmé');
+  return { i, v: o.slice(4, 4 + nb) };
 }
 
-/** Prend la grille si elle est nouvelle. Ne lève jamais. */
-async function pull() {
+/** Les notes de l'heure k ; null : elles arrivent ; false : absente du relevé, manquante ou abîmée. */
+export function notesDe(k) {
+  if (!grid || k < grid.k0 || k > grid.k1) return false;
+  let e = heures.get(k);
+  if (!e) heures.set(k, e = { n: null, va: false, at: 0 });
+  if (!e.n && !e.va && Date.now() - e.at > REESSAI_MS) {
+    e.va = true;
+    lire(k, grid.made).then(n => { e.n = n; }, err => { e.n = false; e.at = Date.now(); trouble = err.message; })
+      .then(() => { e.va = false; onArrival(); });
+  }
+  return e.n;
+}
+
+/** L'heure affichée, et d'avance la suivante. */
+export function notesVues(k) {
+  voulue = k;
+  const n = notesDe(k);
+  if (n) notesDe(k + 1);
+  return n;
+}
+
+/** La note d'une seule case, de 0 à 255. */
+export function noteEn(notes, c) {
+  let a = 0, b = notes.i.length;
+  while (a < b) { const m = (a + b) >> 1; if (notes.i[m] < c) a = m + 1; else b = m; }
+  return notes.i[a] === c ? notes.v[a] : 0;
+}
+
+/** Prend le relevé s'il est nouveau. Ne lève jamais. */
+export async function relire() {
   if (checking) return;
   checking = true;
   try {
-    const res = await fetch(META, { cache: 'no-cache' });
-    if (!res.ok) return;
-    const meta = await res.json();
-
-    // Déjà cette grille-là : rien à décoder ni à téléverser.
-    if (grid && grid.made === meta.made) return;
-
-    const { data, w, h } = await decode(PNG);
-    if (w !== meta.nx || h !== meta.ny * meta.nt)
-      throw new Error(`weather.png fait ${w}x${h}, le relevé annonce ` +
-                      `${meta.nx}x${meta.ny * meta.nt}`);
-
-    grid = {
-      px: data, nx: meta.nx, ny: meta.ny, nt: meta.nt,
-      made: meta.made,
-      t0: utcOf(meta.t0),
-      stepMs: meta.step_h * 3600000
-    };
+    const meta = await (await demander(META)).json();
+    const k0 = Date.parse(meta.t0) / HEURE, k1 = Date.parse(meta.t1) / HEURE;
+    if (!(k0 <= k1) || !Date.parse(meta.made)) throw new Error('heures.json : fichier abîmé');
+    if (grid?.made !== meta.made) {
+      // L'heure affichée d'abord : la carte ne se vide pas quand un relevé remplace l'autre.
+      const neuves = new Map();
+      if (grid && voulue >= k0 && voulue <= k1) {
+        const n = await lire(voulue, meta.made).catch(() => null);
+        if (n) neuves.set(voulue, { n, va: false, at: 0 });
+      }
+      grid = { made: meta.made, k0, k1 };
+      heures = neuves;
+    }
     trouble = null;
-    note('météo', null);
-    onArrival();
   } catch (e) {
-    // La page continue avec son bruit fractal, mais `trouble` reste
-    // affiché : le spectateur doit savoir que la pluie n'est plus vraie.
+    // La page continue, mais `trouble` reste affiché dans l'admin.
     trouble = /404/.test(e.message) ? 'aucun relevé publié'
-            : /NetworkError|Failed to fetch/i.test(e.message) ? 'serveur injoignable'
+            : e instanceof TypeError || e.name === 'TimeoutError' ? 'serveur injoignable'
             : e.message;
-    if (!grid) console.info('météo : pas de grille (%s)', e.message);
-    note('météo', null);
+    if (!grid) console.info('météo : pas de relevé (%s)', e.message);
   } finally {
     checking = false;
     checkedAt = Date.now();
+    onArrival();
   }
 }
 
 /**
- * Une fois au démarrage ; `arrived` redessine quand la grille tombe. Pas
- * de minuterie : `keepFresh`, appelé par la boucle d'images, ne tourne
- * jamais quand la carte dort.
+ * Une fois au démarrage ; `arrived` redessine à chaque arrivée. Pas de minuterie :
+ * `keepFresh`, appelé par la boucle d'images, ne tourne jamais quand la carte dort.
  */
-export function initWeather(arrived, loading) {
-  onArrival = arrived || (() => {});
-  note = loading || (() => {});
-  pull();
+export function initWeather(arrived) {
+  onArrival = arrived;
+  relire();
 }
 
-/** Depuis la boucle d'images ; agit toutes les six heures. */
+/** Depuis la boucle d'images ; agit une fois par heure. */
 export function keepFresh() {
-  if (!checking && Date.now() - checkedAt > REFRESH_MS) pull();
+  if (!checking && Date.now() - checkedAt > REFRESH_MS) relire();
 }
