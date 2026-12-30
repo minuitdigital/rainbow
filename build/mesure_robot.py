@@ -18,12 +18,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
 
-from make_carres import LAT, notes, sin_elevation
-from make_fine import INDEX_DEG, MODEL, S3, Blocks, fetch, nearest
-
-HORAIRE = 78  # au-delà, le modèle ne donne plus qu'une valeur toutes les trois heures
+from make_fine import MODEL, S3, Blocks, fetch
+from make_notes import HORAIRE, cases, grille, liste
 
 
 def dire(titre, texte):
@@ -46,32 +43,6 @@ def pas(heure, passage):
     return heure + timedelta(hours=-loin % 3), 3
 
 
-def near(n, km):
-    """La moyenne des environs : gaussienne, même distance partout, par bandes de latitude."""
-    s = km / 13.9
-    out, r = gaussian_filter(n, (s, 0), mode=("nearest", "wrap")), np.zeros_like(n)
-    c = np.maximum(np.cos(np.radians(LAT)), .1)
-    b = np.round(np.log(1 / c) / .15).astype(int)
-    for q in np.unique(b):
-        m = np.where(b == q)[0]
-        r[m] = gaussian_filter(out[m], (0, s * np.exp(q * .15)), mode=("nearest", "wrap"))
-    return r
-
-
-def liste(a):
-    """Le nombre de cases non nulles (4 octets), leurs valeurs, puis les écarts entre
-    leurs numéros, sept bits par octet. Ligne 0 au sud, colonne 0 à -180 degrés."""
-    a = a.ravel()
-    i = np.flatnonzero(a)
-    b = bytearray()
-    for x in np.diff(i, prepend=0).tolist():
-        while x > 127:
-            b.append(x & 127 | 128)
-            x >>= 7
-        b.append(x)
-    return len(i).to_bytes(4, "little") + a[i].tobytes() + bytes(b)
-
-
 def telecharger(heures, passage, tmp):
     fichiers = sorted({pas(h, passage)[0] for h in heures})
 
@@ -84,21 +55,12 @@ def telecharger(heures, passage, tmp):
     return len(fichiers)
 
 
-def grille():
-    from omfiles import OmFileReader
-    co = OmFileReader.from_fsspec(Blocks(), f"{S3}/data/{MODEL}/static/coordinates.om")
-    return nearest(*(co.get_child_by_name(n)[:].ravel() for n in ("lat", "lon")), INDEX_DEG)
-
-
 def calculer(champs, idx, sortie):
     """`champs` : (heure, eau en dixièmes de mm, soleil), dans l'ordre."""
     avant, poids, resume, tout = None, [], [], hashlib.sha256()
     for k, (heure, eau, soleil) in enumerate(champs):
-        jour = heure.replace(hour=0)
-        n = notes((eau if avant is None else np.maximum(eau, avant))[idx] / 10,
-                  soleil[idx].astype("f4"), sin_elevation(jour, heure.hour - .5)).astype("f4")
+        q = cases(eau, eau if avant is None else avant, soleil, heure, idx)
         avant = eau
-        q = np.rint(np.sqrt(n * near(n, 20)) * 255).astype("u1")
         brut = liste(q)
         gz = gzip.compress(brut, 9)
         (sortie / f"{k:03d}.bin").write_bytes(gz)

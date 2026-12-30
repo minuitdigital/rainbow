@@ -1,9 +1,8 @@
-# Le robot : relève la météo une fois par jour (Open-Meteo) et publie
-# le site ; à chaque poussée sur main, republie sans relever.
+# Le robot : à chaque sortie du modèle, calcule les notes heure par heure
+# (build/make_notes.py, donnée ICON sur AWS, sans clé ni quota) et publie le site.
 #
-# Le relevé n'est JAMAIS commité (un PNG par jour ≈ 250 Mo par an) : le
-# cache le garde d'une exécution à l'autre, car Pages remplace tout le site
-# et une poussée de code sans relevé perdrait la météo.
+# Rien n'est commité (5 Mo par passage) : le cache garde les fichiers d'une
+# exécution à l'autre. Les heures passées en viennent, et Pages remplace tout le site.
 #
 # Réglages : Pages -> Source : GitHub Actions ; Actions -> Workflow
 # permissions -> Read and write. À la main : Actions, « Run workflow ».
@@ -12,12 +11,12 @@ name: site et météo
 
 on:
   schedule:
-    # 04h10 UTC : les sorties des modèles de 00 h arrivent vers 03-04 h.
-    # Les deux autres sont des rattrapages si le quota partagé d'Open-Meteo
-    # a cassé le relevé ; `--si-besoin` les rend gratuits sinon.
-    - cron: '10 4 * * *'
-    - cron: '10 11 * * *'
-    - cron: '10 18 * * *'
+    # Le modèle est entier vers 6h10, 10h50, 18h45 et 22h40 UTC.
+    # Un passage manqué est rattrapé par le suivant.
+    - cron: '10 7 * * *'
+    - cron: '20 11 * * *'
+    - cron: '20 19 * * *'
+    - cron: '10 23 * * *'
   push:
     branches: [main]
   workflow_dispatch:
@@ -37,57 +36,38 @@ concurrency:
 jobs:
   construire:
     runs-on: ubuntu-latest
-    # Trois secondes entre requêtes (quota : 600 appels/min) : ~10 min,
-    # le reste est la marge des réessais.
+    # Un passage prend environ deux minutes ; le reste est la marge des réessais.
     timeout-minutes: 40
 
     steps:
       - uses: actions/checkout@v4
 
-      # Le dernier relevé : sert tel quel sur une poussée de code, écrasé
-      # par celui du jour sur le passage quotidien.
-      - name: Retrouver le dernier relevé
+      - name: Retrouver les heures déjà faites
         uses: actions/cache@v4
         with:
           path: |
-            data/weather.png
-            data/weather.json
-          key: meteo-${{ github.run_id }}
-          restore-keys: meteo-
+            data/heures
+            data/heures.json
+          key: notes-${{ github.run_id }}
+          restore-keys: notes-
 
       - uses: actions/setup-python@v5
-        if: github.event_name != 'push'
         with:
           python-version: '3.12'
 
-      - name: Installer numpy et pillow
-        if: github.event_name != 'push'
-        run: pip install --quiet numpy pillow
-
-      # Jamais sur une poussée de code : elle ne doit pas consommer le quota.
-      # Son échec n'arrête rien : la météo peut manquer, le site doit partir.
-      # `--si-besoin` (passages programmés) : rien à faire si le cache a un
-      # relevé de moins de vingt heures. À la main, on relève toujours.
-      - name: Relever la météo mondiale
-        if: github.event_name != 'push'
+      # Aussi sur une poussée : sans nouveau passage du modèle, il n'y a rien à faire.
+      # Son échec n'arrête rien : le site part avec les fichiers d'avant.
+      - name: Calculer les notes
         continue-on-error: true
-        id: releve
+        id: notes
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            python build/make_weather.py --si-besoin
-          else
-            python build/make_weather.py
-          fi
+          pip install --quiet numpy scipy pillow omfiles
+          python build/make_notes.py
 
-      # Un robot vert ne doit pas cacher un relevé manquant.
-      - name: Le relevé a-t-il abouti ?
-        if: github.event_name != 'push'
-        run: |
-          if [ "${{ steps.releve.outcome }}" = "failure" ]; then
-            echo "::warning::Le relevé météo a échoué — le site part avec le relevé précédent."
-          else
-            echo "Relevé du jour en place."
-          fi
+      # Un robot vert ne doit pas cacher un passage manquant.
+      - name: Le passage a-t-il abouti ?
+        if: steps.notes.outcome == 'failure'
+        run: echo "::warning::Les notes n'ont pas été refaites — le site part avec celles d'avant."
 
       # Exclure plutôt qu'énumérer : un dossier de données ajouté partira
       # seul, là où une liste blanche l'oublierait (piège n°13, page blanche).
@@ -111,6 +91,8 @@ jobs:
           path: _site
 
   publier:
+    # Lancé à la main sur une autre branche, il ne met rien en ligne.
+    if: github.ref == 'refs/heads/main'
     needs: construire
     runs-on: ubuntu-latest
     environment:

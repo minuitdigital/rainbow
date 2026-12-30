@@ -9,6 +9,10 @@
 data/weather.png
 data/weather.json
 
+# Les notes du robot (build/make_notes.py) : même raison, 5 Mo par passage.
+data/heures/
+data/heures.json
+
 etopo.tif
 etopo1.jpg
 shadedrelief.jpg
