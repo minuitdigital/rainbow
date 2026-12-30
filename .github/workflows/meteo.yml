@@ -12,7 +12,7 @@ name: site et météo
 on:
   schedule:
     # Le modèle est entier vers 6h10, 10h50, 18h45 et 22h40 UTC.
-    # GitHub lance ces horaires avec des heures de retard (3 à 8 h en décembre 2026) ;
+    # GitHub lance ces horaires avec des heures de retard (3 à 10 h en décembre 2026) ;
     # un passage manqué est rattrapé par le suivant.
     - cron: '10 7 * * *'
     - cron: '20 11 * * *'
