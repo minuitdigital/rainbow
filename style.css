@@ -298,7 +298,7 @@ canvas.plot { display: block; width: 100%; margin-top: 5px; flex: 1; min-height:
   color: var(--ink);
   cursor: pointer;
 }
-/* Éteint quand le choix n'est pas disponible (« météo » sans data/weather.png). */
+/* Éteint quand le choix n'est pas disponible (« météo » sans data/heures.json). */
 .choice label.off { color: var(--ink-faint); cursor: default; }
 .choice b { font-weight: normal; }
 
@@ -908,3 +908,10 @@ html.formule .cmds { z-index: 55; }
 #box-sources dt { color: var(--ink-soft); }
 #box-sources dd { margin: 0; color: var(--ink); }
 #box-sources a { color: inherit; text-underline-offset: 2px; }
+
+/* LA CARTE : lire une étiquette. */
+#box-carte .titre-etiq { margin: 10px 0 0; }
+#box-carte dl.etiq { grid-template-columns: 44px 1fr; margin-top: 5px; }
+#box-carte dl.etiq dt { display: flex; align-items: flex-start; gap: 2px; }
+#box-carte dl.etiq b { font: 700 12px/1 Iosevka, monospace; color: #14161a; background: #3df5c0; border: 1px solid #14161a; padding: 3px 4px; }
+#box-carte dl.etiq b.nu { background: none; border: 0; padding: 3px 0 0; }

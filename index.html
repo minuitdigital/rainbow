@@ -83,11 +83,20 @@
       <div class="mots"><span>À peine…</span><span>J'en suis sûr !</span></div>
       <dl>
         <dt><svg width="14" height="18" viewBox="-7.4 -23 14.8 24" color="#14161a"><use href="#pieton"/></svg></dt>
-        <dd>C'est vous. Arrêtez-vous : les carrés deviennent plus fins.</dd>
+        <dd>C'est vous. Zoomez : les carrés deviennent plus fins.</dd>
         <dt><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="#2ec27e" opacity=".3"/><circle cx="9" cy="9" r="4.5" fill="#2ec27e" stroke="#0d1015" stroke-width="1.4"/></svg></dt>
         <dd>Un lieu de croyance. Il dit sa légende quand on s'approche.</dd>
         <dt><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="5" fill="#fff" stroke="#0d1015" stroke-width="1.8"/></svg></dt>
         <dd>Une photo d'arc. Arrêtez-vous dessus.</dd>
+      </dl>
+      <p class="titre-etiq">Sur une étiquette</p>
+      <dl class="etiq">
+        <dt><b>71%</b></dt>
+        <dd>La chance de trouver un arc, ici et maintenant.</dd>
+        <dt><svg width="18" height="18" viewBox="-7 -7 14 14" fill="none" stroke="#14161a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(45)" d="M0 5V-5M-3.5 -1.5L0 -5L3.5 -1.5"/></svg><b class="nu">NE</b></dt>
+        <dd>De quel côté regarder : dos au soleil.</dd>
+        <dt><svg width="18" height="18" viewBox="-7 -7 14 14" fill="none" stroke="#14161a" stroke-width="1.5" stroke-linecap="round"><circle r="4.8"/><path d="M0 -2.6V0L2 1"/></svg></dt>
+        <dd>Le temps qu'il reste avant que le soleil soit trop haut ou trop bas. Au zoom maximum.</dd>
       </dl>
       <p>La carte estime. Elle ne prédit pas.</p>
     </div>
@@ -148,11 +157,10 @@
     <div class="body" id="corps-src">
       <dl>
         <dt>relevé</dt><dd id="src-releve">—</dd>
-        <dt>précision</dt><dd id="src-precision">—</dd>
         <dt>météo</dt><dd>pluie et soleil, service météo allemand (DWD, modèle ICON), par <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a></dd>
         <dt>légendes</dt><dd id="src-legendes">—</dd>
         <dt>photos</dt><dd id="src-photos">—</dd>
-        <dt>carte</dt><dd>relief ETOPO 2022 (NOAA), villes Natural Earth</dd>
+        <dt>carte</dt><dd>relief ETOPO 2022 (NOAA), côtes et villes Natural Earth</dd>
       </dl>
     </div>
   </section>
@@ -295,7 +303,7 @@
           <!-- Phase de la palette : un seul tour, le bouton le fait tourner. -->
           <div class="dial">
             <label for="s-franges" id="l-franges">Irisation</label>
-            <input id="s-franges" type="range" min="0" max="100" value="0"><output id="o-franges">&#8212;</output>
+            <input id="s-franges" type="range" min="0" max="100" value="50"><output id="o-franges">&#8212;</output>
           </div>
           <!-- Le couloir : à 100 % la porte entière, à 0 % resserrée autour
                d'un soleil à 15°. -->
@@ -376,7 +384,7 @@
             </div>
             <div class="dial">
               <label for="s-trait90">trait du 90</label>
-              <input id="s-trait90" type="range" min="0" max="100" value="49"><output id="o-trait90">&#8212;</output>
+              <input id="s-trait90" type="range" min="0" max="100" value="77"><output id="o-trait90">&#8212;</output>
             </div>
             <div class="dial">
               <label for="s-milieu">couloir, centre</label>
@@ -393,10 +401,6 @@
             <div class="dial">
               <label for="s-hasard">chance, nombre</label>
               <input id="s-hasard" type="range" min="0" max="100" value="53"><output id="o-hasard">&#8212;</output>
-            </div>
-            <div class="dial">
-              <label for="s-charge">chargement</label>
-              <input id="s-charge" type="range" min="0" max="100" value="45"><output id="o-charge">&#8212;</output>
             </div>
             <!-- Le pointillé du Couloir : deux curseurs, sinon les points
                  grossiraient en s'écartant. Valeurs au monde entier ;
@@ -519,7 +523,7 @@
 
             <!-- L'heure et la pluie vont ensemble : un temps inventé n'a pas de
                  prévision, une prévision ne s'accélère pas. « météo » reste
-                 éteint sans data/weather.png. -->
+                 éteint sans data/heures.json. -->
             <div class="choice">
               <span>horloge</span>
               <label><input type="radio" name="clk" id="clk-dev" checked><b>dev</b></label>
@@ -635,13 +639,11 @@
               <label><input type="radio" name="pal" id="pal-8"><b>8</b></label>
               <label><input type="radio" name="pal" id="pal-12"><b>12</b></label>
             </div>
-            <!-- Les côtes : par l'encre (lacs compris, lourd sur le Pi) ou par
-                 le shader (iso-ligne du relief, presque gratuite). -->
+            <!-- Les côtes et les grands lacs, tracés par la carte graphique (src/cotes.js). -->
             <div class="choice cut stack">
               <span>c&#244;tes</span>
-              <label><input type="radio" name="cote" id="cote-aucune" checked><b>aucune</b></label>
-              <label><input type="radio" name="cote" id="cote-encre"><b>encre</b></label>
-              <label><input type="radio" name="cote" id="cote-shader"><b>shader</b></label>
+              <label><input type="radio" name="cote" id="cote-gpu" checked><b>trait</b></label>
+              <label><input type="radio" name="cote" id="cote-aucune"><b>aucune</b></label>
             </div>
 
             <!-- Les coupures : cocher, c'est ne plus dessiner ce poste, pour
@@ -784,7 +786,8 @@
       elle ne prédit pas. Un mot l'accompagne, de « À peine… » à « J'en suis
       sûr ! ». Au-dessus de 90, c'est exceptionnel.</p>
     <p>La carte est faite de carrés. De loin, un grand carré porte le chiffre de
-      son meilleur endroit. Arrêtez-vous : il se découpe, et montre où.</p>
+      son meilleur endroit. Approchez : il se découpe, et montre où. De près, les
+      carrés faibles s'effacent, il reste le cœur.</p>
 
     <h2>Les étiquettes</h2>
     <p>Une tache porte une étiquette, posée sur son point le plus fort. Le fond
@@ -796,9 +799,6 @@
     <p>Quand le piéton arrive sur une tache, elle dit aussi de quel côté regarder
       et la ville la plus proche. Au plus près, elle dit le temps qu'il reste. Il
       est exact : c'est celui qui reste avant que le soleil ne sorte du couloir.</p>
-    <p>Quand le piéton s'arrête dans un endroit nouveau, son chiffre laisse la place
-      à une antenne, puis à une barre : le détail arrive. Quand le chiffre revient,
-      tout est là.</p>
 
     <h2>Le son</h2>
     <p>En mouvement, on entend un souffle ; au repos, il se tait. Sur une
@@ -837,9 +837,9 @@
       data by Open-Meteo.com</a>, sous licence CC-BY 4.0.</p>
 
     <h2>Le temps qu'il fait</h2>
-    <p>La carte suit l'heure réelle. Elle lit une prévision de quatre jours
-      sur toute la Terre, en cases de 4° de côté, par pas de trois heures. Un
-      robot la relève une fois par jour. Le bouton <b>HORAIRE</b> déplace la
+    <p>La carte suit l'heure réelle. Elle lit une prévision de trois jours
+      sur toute la Terre, heure par heure, en cases de 14 km de côté. Un robot
+      la relève quatre fois par jour. Le bouton <b>HORAIRE</b> déplace la
       carte d'un jour : hier, maintenant, demain.</p>
     <p>Ce que la carte appelle la <b>trouée</b> n'est pas une figure de
       style. C'est le rayonnement <i>direct</i> reçu au sol, rapporté à ce

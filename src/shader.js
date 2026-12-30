@@ -22,7 +22,6 @@ uniform vec2  uCouloir;                // x = ecart des points, y = epaisseur
 uniform vec2  uBornes;                 // le couloir : hauteurs basse et haute du soleil
 uniform float uSea, uLand;             // profondeur d'encre des aplats
 uniform int   uOff;                    // coupure de l'admin : 1 = sans relief
-uniform float uCoast;                  // COTES : epaisseur en pixels du calque, 0 = rien
 uniform sampler2D uField;
 out vec4 fragColor;
 
@@ -94,16 +93,6 @@ void main(){
   vec3 land = mix(LAND_LIGHT, landInk, qL);
 
   vec3 col = mix(sea, land, isLand);
-
-  // ====================================================== LES COTES
-  // L'iso-ligne 0,5 du relief : distance en pixels = ecart a 0,5 divise
-  // par le gradient a l'ecran. Les lacs n'y sont pas.
-  if(uCoast > 0.0 && uOff == 0){
-    float gf = max(length(vec2(dFdx(f), dFdy(f))), 1e-6);
-    float cl = clamp(0.5 * uCoast + 0.5 - abs(f - 0.5) / gf, 0.0, 1.0)
-             * min(uCoast, 1.0);
-    col = mix(col, vec3(0.078, 0.086, 0.102), cl * 0.92);
-  }
 
   // ====================================================== LE COULOIR
   // Deux pointilles, aux bords du couloir (uBornes) : sans eux, on ne sait pas si

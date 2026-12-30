@@ -103,7 +103,7 @@ const smooth01 = (t, a, b) => {
 };
 
 // ====================================================== LA MÉTÉO SIMULÉE
-//  Le mode « dev », et la page tant que la donnée n'est pas arrivée.
+//  Le mode « dev », et la page pour une heure que le relevé n'a pas.
 
 /** La trouée : une climatologie inventée. */
 function gapAt(lat, sun) {
@@ -130,26 +130,6 @@ export const LEGEND_POINTS = LEGENDS.map(l => ({
 
 /** L'écart d'un point à un lieu, en degrés ; `dlon` et `dlat` : leurs différences. */
 const ecart = (l, dlon, dlat) => Math.hypot(dlat, dlon * Math.cos(l.lat * DEG));
-
-/**
- * Ce que vaut la légende dans chaque carré de 1°, de 0 à 1 : 1 dans celui du
- * lieu, puis de moins en moins jusqu'à `portee` degrés. Le plus fort gagne.
- */
-export function legendSquares(portee) {
-  const out = new Float32Array(360 * 180), n = Math.ceil(portee);
-  for (const l of LEGEND_POINTS) {
-    const x0 = Math.floor(l.lon + 180), y0 = Math.floor(l.lat + 90);
-    const m = Math.min(179, Math.ceil(portee / Math.cos(l.lat * DEG)));
-    for (let y = Math.max(0, y0 - n); y <= Math.min(179, y0 + n); y++)
-      for (let x = x0 - m; x <= x0 + m; x++) {
-        const v = x === x0 && y === y0 ? 1
-                : 1 - ecart(l, x - 179.5 - l.lon, y - 89.5 - l.lat) / portee;
-        const i = y * 360 + (x + 360) % 360;
-        if (v > out[i]) out[i] = v;
-      }
-  }
-  return out;
-}
 
 /**
  * Le ciel d'un point, pour l'héliodon : `h`, la hauteur du soleil ; `quand`,

@@ -5,18 +5,20 @@
 //  écart égal. On la découpe en rangées de même hauteur, et chaque rangée en
 //  pixels aussi larges que hauts : il y en a moins près des pôles, comme dans
 //  les grilles des modèles météo. Le nord restant en haut, un pixel est un
-//  vrai carré, partout, et il avance avec la Terre. Il se divise en quatre,
-//  deux fois : finesse 4 à l'arrivée, puis 2, puis 1.
-//  Ce module tient la grille, ce qui est reçu, et le dessin ; les chiffres
-//  viennent de carres.js.
+//  vrai carré, partout, et il avance avec la Terre. Il se divise en quatre
+//  quand on zoome, de 4° à 14 km (POUR-ORCA §34).
+//  Ce module tient la grille et le dessin ; les chiffres viennent de carres.js.
 // =========================================================================
 
 import { DEG, YMAX, fy, theta, largeur, wrap180, inverseEE, RAD } from './projection.js';
 import { view, scale, sy } from './view.js';
-import { LEGENDS } from './legends.js';
+import { sunElev } from './sky.js';
 
-const NX = 360, N = NX * 180;                // les cases de 1° de la donnée, ligne 0 au sud
+const NX = 360, N = NX * 180;                // les cases de 1° de la croyance, ligne 0 au sud
+const MX = 2880;                             // les cases de 0,125° de la météo
 const RANGS = 44, H4 = 2 * YMAX / RANGS;
+const GROS = 32, TAILLES = [32, 16, 8, 4, 2, 1]; // finesses : 1 = 14 km, 32 = 4°
+const PLUS = 22;                             // px : au-delà, un carré se divise
 
 /** Par rangée de base : unités de projection par radian, nombre de pixels. */
 const K = [], NB = [];
@@ -25,82 +27,198 @@ for (let r = 0; r < RANGS; r++) {
   NB[r] = Math.round(2 * Math.PI * K[r] / H4);
 }
 
-/** Par finesse : le premier pixel de chaque rangée, la rangée de chaque pixel, sa valeur. */
-const DEB = {}, RANG = {}, val = {};
-for (const s of [4, 2, 1]) {
-  const f = 4 / s, d = DEB[s] = [0];
-  for (let r = 0; r < RANGS * f; r++) d.push(d[r] + NB[Math.floor(r / f)] * f);
-  RANG[s] = new Uint8Array(d[RANGS * f]);
+/** Par finesse : le premier pixel de chaque rangée, la latitude de son milieu ; la rangée
+ *  de chaque pixel, sa valeur, et la liste de ceux qui valent quelque chose. */
+const DEB = {}, LATS = {}, RANG = {}, val = {}, liste = {}, nb = {};
+for (const s of TAILLES) {
+  const f = GROS / s, d = DEB[s] = [0], l = LATS[s] = [];
+  for (let r = 0; r < RANGS * f; r++) {
+    d.push(d[r] + NB[Math.floor(r / f)] * f);
+    l.push(inverseEE(0, -YMAX + (r + 0.5) * H4 / f)[1] * RAD);
+  }
+  const n = d[RANGS * f];
+  val[s] = new Uint8Array(n); RANG[s] = new Uint16Array(n); liste[s] = new Int32Array(n); nb[s] = 0;
   for (let r = 0; r < RANGS * f; r++) RANG[s].fill(r, d[r], d[r + 1]);
-  val[s] = new Uint8Array(d[RANGS * f]);
 }
-/** Ce qui est reçu : 1 si le pixel de finesse 4 (ou 2) est divisé. */
-const recu = { 4: new Uint8Array(val[4].length), 2: new Uint8Array(val[2].length) };
 
 // Un lieu posé sur un degré entier peut être au bord d'un pixel : sans
 // arrondi, −60,0000000001 ferait lire le voisin.
 const net = v => Math.round(v * 1e5) / 1e5;
+const rangFin = lat => Math.max(0, Math.min(GROS * RANGS - 1, Math.floor((fy(theta(net(lat))) + YMAX) / H4 * GROS)));
+const colFin = (r, lon) => Math.floor((net(lon) + 540) % 360 / 360 * NB[Math.floor(r / GROS)] * GROS);
 
-/** Le pixel de finesse s sous un point. Pris au plus fin, pour que les trois s'emboîtent. */
+/** Le pixel de finesse s sous un point : [s, rangée, colonne]. Pris au plus fin, pour qu'ils s'emboîtent. */
 function pixAt(s, lon, lat) {
-  const r = Math.max(0, Math.min(4 * RANGS - 1, Math.floor((fy(theta(net(lat))) + YMAX) / H4 * 4)));
-  const n = NB[r >> 2] * 4, i = Math.floor((net(lon) + 540) % 360 / 360 * n);
-  return DEB[s][Math.floor(r / s)] + Math.floor(i / s);
+  const r = rangFin(lat);
+  return [s, Math.floor(r / s), Math.floor(colFin(r, lon) / s)];
 }
 
 /** Le centre d'un pixel, [lon, lat]. */
-export function centrePix(s, p) {
-  const r = RANG[s][p], n = DEB[s][r + 1] - DEB[s][r];
-  return [(p - DEB[s][r] + 0.5) / n * 360 - 180, inverseEE(0, -YMAX + (r + 0.5) * H4 * s / 4)[1] * RAD];
-}
+export const centrePix = (s, r, i) => [(i + 0.5) / (DEB[s][r + 1] - DEB[s][r]) * 360 - 180, LATS[s][r]];
 
-/** La case de 1° sous un point. */
+/** La case de 1° sous un point ; celle de 0,125°. */
 export const caseDe = (lon, lat) => Math.min(179, Math.floor(lat + 90)) * NX + Math.min(359, Math.floor(lon + 180));
-/** Le pixel où tombe le centre de chaque case ; la case sous le centre de chaque pixel fin ; les lieux. */
-const pres = {};
-for (const s of [4, 2, 1]) pres[s] = Int32Array.from({ length: N }, (_, i) => pixAt(s, i % NX - 179.5, Math.floor(i / NX) - 89.5));
-const coeur = Int32Array.from(val[1], (_, p) => caseDe(...centrePix(1, p)));
-const LIEUX = LEGENDS.map(l => [pixAt(1, l.lon, l.lat), caseDe(l.lon, l.lat)]);
+export const enPlus = (lon, lat) => Math.min(1439, Math.floor((lat + 90) * 8)) * MX + Math.min(2879, Math.floor((lon + 180) * 8));
 
-/** Le pixel affiché sous un point : [finesse, numéro]. */
-export function pixSous(lon, lat) {
-  const p4 = pixAt(4, lon, lat);
-  if (!recu[4][p4]) return [4, p4];
-  const p2 = pixAt(2, lon, lat);
-  return recu[2][p2] ? [1, pixAt(1, lon, lat)] : [2, p2];
+// Par ligne de la donnée : les rangées fines dont le milieu y tombe, [première, après la dernière].
+const RANGEES = Array.from({ length: 1440 }, () => [0, 0]);
+LATS[1].forEach((lat, r) => { const q = RANGEES[Math.min(1439, Math.floor((lat + 90) * 8))]; if (!q[1]) q[0] = r; q[1] = r + 1; });
+
+/** LA TAILLE SUIT LE ZOOM : la plus grosse dont le côté tient dans PLUS pixels d'écran. */
+let niv = GROS;
+export function niveau() {
+  let s = GROS;
+  while (s > 1 && H4 * scale() * s / GROS > PLUS) s /= 2;
+  return s;
 }
-/** Le même, sous le centre d'une case de 1°. */
-export const pixCase = i => (!recu[4][pres[4][i]] ? [4, pres[4][i]] : !recu[2][pres[2][i]] ? [2, pres[2][i]] : [1, pres[1][i]]);
+
+/** Le pixel affiché sous un point : [finesse, rangée, colonne]. */
+export const pixSous = (lon, lat) => pixAt(niv, lon, lat);
+/** Le pixel affiché le plus fort de chaque case de 1°. */
+const fort = new Int32Array(N), rangFort = new Int16Array(N);
+export const pixCase = i => [niv, rangFort[i], fort[i] - DEB[niv][rangFort[i]]];
 
 /** Ce que dit le pixel affiché sous un point, de 0 à 100. */
-export function valeur(lon, lat) { const [s, p] = pixSous(lon, lat); return val[s][p]; }
+export function valeur(lon, lat) { const [s, r, i] = pixSous(lon, lat); return val[s][DEB[s][r] + i]; }
 
-let vu = '', cases = [];
-/** Les cases de 1° dont un pixel prend le plus fort. Le même pixel est demandé d'affilée. */
-export function casesDe(s, p) {
-  if (vu === s + ':' + p) return cases;
-  vu = s + ':' + p;
-  const out = new Set(), r = RANG[s][p], i = p - DEB[s][r];
-  for (let c = 0; c < N; c++) if (pres[s][c] === p) out.add(c);
-  for (let v = 0; v < s; v++) for (let u = 0; u < s; u++) out.add(coeur[DEB[1][r * s + v] + i * s + u]);
-  for (const [q, c] of LIEUX) if (Math.floor(RANG[1][q] / s) === r && Math.floor((q - DEB[1][RANG[1][q]]) / s) === i) out.add(c);
-  return cases = [...out];
+/** La météo d'une heure, des cases aux pixels les plus fins. `q` : la case d'où vient chaque pixel. */
+export function versFins({ i: cases, v: notes }, chiffre) {
+  const t = Uint8Array.from({ length: 256 }, (_, n) => (n ? Math.max(1, chiffre(n)) : 0));
+  const nc = cases.length, lon = new Float32Array(nc), lat = new Float32Array(nc), un = new Int32Array(nc);
+  let p = new Int32Array(nc * 4), v = new Uint8Array(nc * 4), q = new Int32Array(nc * 4), n = 0;
+  const met = (px, j) => {
+    if (n === p.length) { const g = A => { const B = new A.constructor(2 * n); B.set(A); return B; }; p = g(p); v = g(v); q = g(q); }
+    p[n] = px; v[n] = t[notes[j]]; q[n++] = j;
+  };
+  for (let j = 0; j < nc; j++) {
+    const x = cases[j] % MX, y = (cases[j] - x) / MX, avant = n;
+    lon[j] = (x + 0.5) / 8 - 180; lat[j] = (y + 0.5) / 8 - 90; un[j] = (y >> 3) * NX + (x >> 3);
+    for (let r = RANGEES[y][0]; r < RANGEES[y][1]; r++) {
+      const d = DEB[1][r], m = DEB[1][r + 1] - d, fin = Math.ceil((x + 1) * m / MX - 0.5);
+      for (let c = Math.ceil(x * m / MX - 0.5); c < fin; c++) met(d + c, j);
+    }
+    // Aucune case ne se perd entre deux pixels.
+    if (n === avant) { const r = rangFin(lat[j]); met(DEB[1][r] + colFin(r, lon[j]), j); }
+  }
+  return { p: p.subarray(0, n), v: v.subarray(0, n), q: q.subarray(0, n), lon, lat, un };
 }
 
-/** De la grille de 1° aux pixels ; `shown` : ce que chaque case montre. */
-export function versPixels(grille, shown) {
-  const v1 = val[1];
-  for (let p = 0; p < v1.length; p++) v1[p] = grille[coeur[p]];
-  for (let i = 0; i < N; i++) if (grille[i] > v1[pres[1][i]]) v1[pres[1][i]] = grille[i];
-  for (const [p, c] of LIEUX) if (grille[c] > v1[p]) v1[p] = grille[c];
-  for (const s of [2, 4]) {
-    const w = val[s / 2], D = DEB[s / 2];
-    for (let p = 0; p < val[s].length; p++) {
-      const r = RANG[s][p], i = 2 * (p - DEB[s][r]), a = D[2 * r] + i, b = D[2 * r + 1] + i;
-      val[s][p] = Math.max(w[a], w[a + 1], w[b], w[b + 1]);
+/** Les pixels les plus fins autour d'un point ; `f(d, p, a)` : ce que vaut le pixel p, à d degrés, dans la direction a. */
+export function disque(lon, lat, rayon, f) {
+  const ps = [], vs = [], [, r0, c0] = pixAt(1, lon, lat), cl = Math.cos(lat * DEG);
+  for (let r = rangFin(Math.max(-90, lat - rayon)); r <= rangFin(Math.min(90, lat + rayon)); r++) {
+    const d = DEB[1][r], n = DEB[1][r + 1] - d, w = Math.min(n >> 1, Math.ceil(rayon / Math.max(cl, 0.05) / 360 * n)), c = colFin(r, lon);
+    for (let i = c - w; i <= c + w; i++) {
+      const j = (i + n) % n, x = wrap180((j + 0.5) / n * 360 - 180 - lon) * cl, y = LATS[1][r] - lat;
+      const v = Math.round(f(r === r0 && j === c0 ? 0 : Math.hypot(x, y), d + j, Math.atan2(y, x)));
+      if (v > 0) { ps.push(d + j); vs.push(v); }
     }
   }
-  for (let i = 0; i < N; i++) { const [s, p] = pixCase(i); shown[i] = val[s][p]; }
+  return { p: ps, v: vs };
+}
+
+/** Le milieu de chaque pixel d'une couche de croyance, et sa case de 1°. */
+function situer(c) {
+  const n = c.p.length;
+  c.lon = new Float32Array(n); c.lat = new Float32Array(n); c.un = new Int32Array(n); c.q = Int32Array.from({ length: n }, (_, j) => j);
+  c.p.forEach((p, j) => {
+    const r = RANG[1][p], d = DEB[1][r];
+    c.lat[j] = LATS[1][r]; c.lon[j] = (p - d + 0.5) / (DEB[1][r + 1] - d) * 360 - 180;
+    c.un[j] = caseDe(c.lon[j], c.lat[j]);
+  });
+}
+
+const fortes = new Uint8Array(N);
+let coinFait = false;
+/**
+ * Pose les couches [liste, bouton] : le plus fort gagne, et chaque gros carré vaut son
+ * meilleur endroit. SENSIBILITÉ n'est qu'un masque : la hauteur du soleil est gardée
+ * pour l'heure. Rend le plus fort de la Terre.
+ */
+export function verser(couches, [lo, hi], sun, k) {
+  for (const s of TAILLES) { const L = liste[s], w = val[s]; for (let j = 0; j < nb[s]; j++) w[L[j]] = 0; nb[s] = 0; }
+  fortes.fill(0); coinFait = false;
+  let top = 0;
+  for (const [c, bouton] of couches) {
+    if (!c.un) situer(c);
+    if (c.k !== k) { c.k = k; c.h = new Float32Array(c.lon.length); for (let j = 0; j < c.h.length; j++) c.h[j] = sunElev(c.lon[j], c.lat[j], sun); }
+    const { p: P, v: W, q: Q, h, un } = c;
+    for (let j = 0; j < P.length; j++) {
+      const q = Q[j];
+      if (h[q] <= lo || h[q] > hi) continue;
+      const v = Math.round(W[j] * bouton / 100);
+      if (!v) continue;
+      if (v > fortes[un[q]]) fortes[un[q]] = v;
+      let p = P[j], r = RANG[1][p], i = p - DEB[1][r];
+      for (let s = 1; s <= GROS; s *= 2) {
+        const w = val[s];
+        if (v <= w[p]) break;                  // déjà plus fort : au-dessus aussi
+        if (!w[p]) liste[s][nb[s]++] = p;
+        w[p] = v;
+        if (s < GROS) { r >>= 1; i >>= 1; p = DEB[2 * s][r] + i; }
+      }
+      if (v > top) top = v;
+    }
+  }
+  return top;
+}
+
+// EN SE RAPPROCHANT, ON NE GARDE QUE LE CŒUR : de loin tout se voit ; de près, un
+// carré qui vaut moins de la moitié du plus fort de son coin (300 km) s'efface.
+const COIN = 3, PART = 0.5, FONDU = 0.14;
+const coin = new Float32Array(N);
+
+/** Le plus fort autour de chaque case de 1°, adouci. */
+function voisinage() {
+  coinFait = true;
+  coin.fill(0);
+  const m = fortes, d = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (m[i]) {
+    const y = Math.floor(i / NX), x = i % NX, w = Math.min(60, Math.round(COIN / Math.cos((y - 89.5) * DEG)));
+    for (let b = Math.max(0, y - COIN); b <= Math.min(179, y + COIN); b++) for (let a = x - w; a <= x + w; a++) {
+      const j = b * NX + (a + NX) % NX;
+      if (m[i] > d[j]) d[j] = m[i];
+    }
+  }
+  for (let y = 0; y < 180; y++) for (let x = 0; x < NX; x++) {
+    const i = y * NX + x;
+    if (!d[i]) continue;
+    let s = 0, n = 0;
+    for (let b = Math.max(0, y - 1); b <= Math.min(179, y + 1); b++) for (let a = x - 1; a <= x + 1; a++) { s += d[b * NX + (a + NX) % NX]; n++; }
+    coin[i] = s / n;
+  }
+}
+
+/** De 0 (de loin) à 1 (au plus fin). `l` : combien de fois les carrés se sont divisés. */
+const serre = l => Math.max(0, Math.min(1, (l - 1) / 3));
+/** L'opacité d'un carré : 1 au cœur, 0 s'il est trop faible pour son coin. */
+const voile = (v, c, k) => (k ? Math.max(0, Math.min(1, (v / Math.max(coin[c], 1) - PART * k) / FONDU + 1)) : 1);
+
+const milieu = {};
+/** Le gros pixel sous le centre de chaque case de 1° : fait une fois par taille. */
+const sousCases = s => (milieu[s] ??= Int32Array.from({ length: N }, (_, i) => {
+  const [, r, c] = pixAt(s, i % NX - 179.5, Math.floor(i / NX) - 89.5);
+  return DEB[s][r] + c;
+}));
+
+/** Prend la taille s ; `shown` : le plus fort de ce qu'on voit dans chaque case de 1°. */
+export function montrer(s, shown) {
+  niv = s;
+  shown.fill(0);
+  const cs = serre(Math.log2(GROS / s) - 1), w = val[s], R = RANG[s], L = liste[s];
+  if (cs && !coinFait) voisinage();
+  if (s >= 8) {
+    const m = sousCases(s);
+    for (let i = 0; i < N; i++) {
+      const p = m[i], v = w[p];
+      if (v && voile(v, i, cs) > 0.5) { shown[i] = v; fort[i] = p; rangFort[i] = R[p]; }
+    }
+  }
+  for (let j = 0; j < nb[s]; j++) {
+    const p = L[j], r = R[p], d = DEB[s][r], v = w[p];
+    const c = caseDe((p - d + 0.5) / (DEB[s][r + 1] - d) * 360 - 180, LATS[s][r]);
+    if (v > shown[c] && voile(v, c, cs) > 0.5) { shown[c] = v; fort[c] = p; rangFort[c] = r; }
+  }
 }
 
 // ------------------------------------------------------------- le dessin
@@ -111,7 +229,7 @@ export function initFormes(canvas) { cv = canvas; g = cv.getContext('2d'); }
 /** Un pixel à l'écran : { x0, y0, x1, y1 }, au pixel réel, les voisins se touchent ; `autre` :
  *  l'abscisse de son autre moitié s'il est à cheval sur le bord du monde. */
 function cadre(s, r, i) {
-  const f = 4 / s, b = Math.floor(r / f), n = NB[b] * f, k = K[b] * scale(), cx = view.W / 2 + view.ox;
+  const f = GROS / s, b = Math.floor(r / f), n = NB[b] * f, k = K[b] * scale(), cx = view.W / 2 + view.ox;
   const lam = wrap180((i + 0.5) / n * 360 - 180 - view.lon) * DEG, demi = Math.PI / n;
   const rond = v => Math.round(v * view.dpr) / view.dpr;
   return { x0: rond(cx + (lam - demi) * k), y0: rond(sy(-YMAX + (r + 1) * H4 / f)),
@@ -137,41 +255,28 @@ export function peindre(teinte) {
   g.clearRect(0, 0, view.W, view.H);
   if (view.cut.tache || view.look.grey > 0.5) return;
   const encre = [], couleur = v => (encre[v] ??= `rgb(${teinte(v / 100).map(a => Math.round(a * 255))})`);
-  const pose = (s, r, i) => {
-    const p = DEB[s][r] + i, v = val[s][p];
-    if (!v) return;                          // rien dedans, à aucune finesse
-    if (s > 1 && recu[s][p]) {
-      for (let k = 0; k < 4; k++) pose(s / 2, 2 * r + (k >> 1), 2 * i + (k & 1));
-      return;
-    }
-    const { x0, y0, x1, y1, autre } = cadre(s, r, i);
-    if (y1 < 0 || y0 > view.H) return;
-    g.fillStyle = couleur(v);
-    if (x1 > 0 && x0 < view.W) g.fillRect(x0, y0, x1 - x0, y1 - y0);
-    if (autre !== null) g.fillRect(autre, y0, x1 - x0, y1 - y0);
-  };
   g.save();
   bordDuMonde(g); g.clip();
-  for (let r = 0; r < RANGS; r++) for (let i = 0; i < NB[r]; i++) pose(4, r, i);
+  const s = niv, n = DEB[s].length - 1, cs = serre(Math.log2(H4 * scale() / PLUS));
+  if (cs && !coinFait) voisinage();
+  const gauche = -(view.W / 2 + view.ox), droite = view.W + gauche, un = H4 / (GROS / s);
+  // Les rangées et les colonnes à l'écran, et elles seules.
+  const r0 = Math.max(0, Math.floor((view.cy - view.H / 2 / scale() + YMAX) / un));
+  const r1 = Math.min(n - 1, Math.floor((view.cy + view.H / 2 / scale() + YMAX) / un));
+  for (let r = r0; r <= r1; r++) {
+    const d = DEB[s][r], m = DEB[s][r + 1] - d, k = K[Math.floor(r * s / GROS)] * scale() * DEG;
+    const i0 = Math.floor((view.lon + gauche / k + 180) / 360 * m), larg = Math.min(m, Math.ceil((droite - gauche) / k / 360 * m) + 2);
+    const debut = larg === m ? 0 : i0;
+    for (let j = 0; j < larg; j++) {
+      const i = ((debut + j) % m + m) % m, v = val[s][d + i];
+      if (!v) continue;
+      const o = cs ? voile(v, caseDe(...centrePix(s, r, i)), cs) : 1;
+      if (!o) continue;
+      const { x0, y0, x1, y1, autre } = cadre(s, r, i);
+      g.globalAlpha = o; g.fillStyle = couleur(v);
+      if (x1 > 0 && x0 < view.W) g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      if (autre !== null) g.fillRect(autre, y0, x1 - x0, y1 - y0);
+    }
+  }
   g.restore();
 }
-
-// ------------------------------------------------------- ce qui se reçoit
-
-const RAYON = 280;                           // px autour du piéton
-
-/** Les pixels à diviser, le prochain à la fin. `at` : quand, de 0 à 1 ; du plus près au plus loin. `d` : à combien de px du piéton. */
-export function aRecevoir() {
-  const cx = view.W / 2 + view.ox, cy = view.H / 2, out = [];
-  const voir = (s, r, i, debut) => {
-    const p = DEB[s][r] + i, { x0, y0, x1, y1 } = cadre(s, r, i);
-    const d = Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(y0 - cy, 0, cy - y1)) / RAYON;
-    if (d >= 1) return;
-    if (!recu[s][p]) out.push({ at: debut + 0.48 * d, d: d * RAYON, s, p });
-    if (s === 4) for (let k = 0; k < 4; k++) voir(2, 2 * r + (k >> 1), 2 * i + (k & 1), 0.5);
-  };
-  for (let r = 0; r < RANGS; r++) for (let i = 0; i < NB[r]; i++) voir(4, r, i, 0);
-  return out.sort((a, b) => b.at - a.at);
-}
-
-export const recevoir = ({ s, p }) => { recu[s][p] = 1; };

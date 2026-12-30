@@ -8,9 +8,9 @@
 import { view, measure, centre, coast, anchorTo, simDate,
          advanceClock, stride, zdepart,
          beatFrame, rig, heureNow, wxOn, noteLoad } from './view.js';
-import { initWeather, keepFresh } from './weather.js';
+import { initWeather, hasWeather, keepFresh, relire } from './weather.js';
 import { solar } from './sky.js';
-import { compose, divide, restart, sunOf, teinte } from './carres.js';
+import { compose, sunOf, teinte } from './carres.js';
 import { initFormes, peindre } from './formes.js';
 import { scan } from './zones.js';
 import { initMap, paint, profileShader } from './map.js';
@@ -60,6 +60,7 @@ function glSize(k) {
 // En mouvement, le shader peut descendre à `glsMove` ; à l'arrêt, une image
 // à `gls`. L'œil ne lit pas le détail d'une carte qui bouge.
 const SETTLE_MS = 140;
+const REPOS_MS = 300;             // et les étiquettes attendent un peu plus
 let lastVue = '', movedAt = -1e9, wasMoving = false;
 
 function trackMotion(now) {
@@ -83,7 +84,7 @@ function invalidate() {
   if (!rafId) rafId = requestAnimationFrame(frame);
 }
 
-/** Une image de plus tard, la carte au repos : le chargement, un fondu d'étiquette. */
+/** Une image de plus tard, la carte au repos : les étiquettes. */
 let laterId = 0;
 function later(ms) {
   clearTimeout(laterId);
@@ -157,20 +158,19 @@ function frame(now) {
     const when = simDate();
     const sun = solar(when);
 
-    // À l'arrêt, le détail arrive autour du piéton.
-    let wait = 0;
-    if (moving) restart(); else wait = divide(now);
     compose();
 
     // Les zones sont ré-examinées quelques fois par seconde (`rig().scanMs`) ;
     // le tracé suit chaque image, les points étant rangés en géographique.
-    if (now - lastScan > rig().scanMs) {
+    // Jamais en mouvement : les étiquettes suivent la carte, et ne changent qu'à l'arrêt.
+    const pose = now - movedAt - REPOS_MS;               // depuis quand la carte est posée
+    if (pose >= 0 && now - lastScan > rig().scanMs) {
       lastScan = now;
       measureRail();
       fading = scan(sun);
     }
-    if (fading) wait = Math.min(wait || Infinity, rig().scanMs);
-    if (wait) later(wait);
+    if (pose < 0) later(20 - pose);
+    else if (fading) later(rig().scanMs);
 
     // Chronomètres JavaScript seulement : le shader travaille encore quand
     // `paint` rend la main (le temps GPU est relevé dans map.js).
@@ -189,7 +189,7 @@ function frame(now) {
     beatFrame(now, t3 - t0, t1 - t0, t2 - t1, t3 - t2);
 
     // Dans la boucle et non sur une minuterie : une page qui sort de veille
-    // n'accumule pas de réveils. Ne fait rien pendant six heures.
+    // n'accumule pas de réveils. Agit une fois par heure.
     keepFresh();
   }
 
@@ -245,7 +245,7 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   initPi(invalidate);
   initSon(ledLevel);
   initBoite(invalidate);
-  window.addEventListener('online', () => { restart(); invalidate(); });   // le réseau revient : on redemande
+  window.addEventListener('online', relire);      // le réseau revient : on redemande
   window.addEventListener('resize', resize);
   resize();
   plaque.zoom(posZoom(zdepart()));     // toute la Terre d'abord
@@ -254,8 +254,8 @@ if (!initMap(glCv, invalidate, noteLoad)) {
   // Rien n'attend la météo (piège n°2) : quand elle arrive, le panneau passe
   // en météo, on redessine.
   initWeather(() => {
-    weatherArrived();
+    if (hasWeather()) weatherArrived();
     invalidate();
     requestAnimationFrame(() => requestAnimationFrame(lever));   // après l'image peinte
-  }, noteLoad);
+  });
 }

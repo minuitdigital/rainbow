@@ -11,12 +11,11 @@ import { view, faceNorth, centre, sx, sy, simDate,
          beat, beatIdle, pixelCount, loadState, ZMAX, zmin, setZoomTarget, r12, couloir, wxOn } from './view.js';
 import { ciel, nearestLegend, LEGEND_POINTS, SUN_MAX } from './sky.js';
 import { PHOTOS } from './photos.js';
-import { pixSous } from './formes.js';
 import { flatten, matT, geoVec, angDist } from './projection.js';
 import { past, recall, posOf } from './history.js';
-import { plusFort, restart, strongest, valueAt, peint, signal, teinte } from './carres.js';
+import { plusFort, pluieSimulee, strongest, valueAt, peint, teinte, fondDe } from './carres.js';
 import { evenement, reglage } from './son.js';
-import { dayShift, weatherInfo } from './weather.js';
+import { enAttente, weatherInfo } from './weather.js';
 import { gpuMs } from './map.js';
 import { measureRail, ICONS, iconPx, eraseIcon } from './ink.js';
 
@@ -166,10 +165,6 @@ const KNOBS = {
   's-hasard':   { fmt: t => tween(0, 0.01, t).toFixed(4).replace('.', ','),
                   apply: t => { view.look.hasard = tween(0, 0.01, t); repaint(); } },
 
-  // La barre du chargement, à l'arrêt.
-  's-charge':   { fmt: t => (t * 10).toFixed(1).replace('.', ',') + ' s',
-                  apply: t => { view.look.charge = t * 10; restart(); repaint(); } },
-
   // LE COULOIR : écart des points et épaisseur du trait, indépendants.
   // Chiffres valables au monde entier ; de près l'écart s'allonge (uPorte).
   's-ecart':    { fmt: t => Math.round(tween(0.5, 3.0, t) * 12) + ' px',
@@ -251,7 +246,7 @@ function showRig() {
 // ================================================================ L'HORLOGE
 // L'heure et la pluie vont ensemble : dev (temps inventé, pluie simulée)
 // ou météo (temps réel, vraie prévision). La page part toujours en météo, sans
-// se souvenir de dev ; elle y reste seulement tant que data/carres.png manque.
+// se souvenir de dev ; elle y reste seulement tant que data/heures.json manque.
 
 let clockWanted = 'meteo';
 
@@ -262,7 +257,7 @@ function showClock() {
   remeasure();
 }
 
-/** Appelé par main.js quand la grille météo est versée. */
+/** Appelé par main.js quand le relevé est là. */
 export function weatherArrived() {
   byId('clk-meteo').disabled = false;
   byId('l-meteo').classList.remove('off');
@@ -324,10 +319,10 @@ function showBeat() {
 /** Les fichiers qui portent le monde, et le nom qu'on leur donne ici. */
 const DATA_FILES = [
   ['data/field.png',   'relief'],
-  ['data/coast.js',    'côtes'],
+  ['data/cotes.bin',   'côtes'],
   ['data/cities.js',   'villes'],
   ['data/terrain.js',  'terrain'],
-  ['data/carres.png',  'météo']
+  ['data/heures.json',  'météo']
 ];
 
 const ko = o => o >= 1048576 ? (o / 1048576).toFixed(1) + ' Mo'
@@ -402,14 +397,14 @@ function showData() {
   rows.push(dataRow('—', '', 'rule'));
 
   if (w.grid) {
-    const fin = w.grid.t0 + (w.grid.nt - 1) * w.grid.stepMs;
-    const reste = (fin - now - dayShift()) / 3600000;
-    rows.push(dataRow('relevé', HH(w.grid.t0) + ' UTC', 'deep'));
-    rows.push(dataRow('heure jouée', HH(now + dayShift()) + ' UTC', 'deep'));
-    rows.push(dataRow('couvre', `${w.grid.nt} pas · ` +
-      (reste >= 0 ? `+${Math.round(reste)} h devant` : 'DÉPASSÉ'),
+    const { made, k0, k1 } = w.grid, reste = k1 - now / 3600000;
+    rows.push(dataRow('relevé', HH(Date.parse(made)) + ' UTC', 'deep'));
+    rows.push(dataRow('couvre', `${k1 - k0 + 1} pas · ` +
+      (reste >= 0 ? `+${Math.floor(reste)} h devant` : 'DÉPASSÉ'),
       reste >= 0 ? 'deep' : 'bad'));
-    rows.push(dataRow('maille', `${w.grid.nx}×${w.grid.ny}`, 'deep'));
+    rows.push(dataRow('maille', '2880×1440', 'deep'));
+    if (w.trouble) rows.push(dataRow('dernier échec', w.trouble, 'bad'));
+    if (pluieSimulee()) rows.push(dataRow('la pluie est', 'simulée', 'bad'));
   } else {
     rows.push(dataRow('relevé', w.trouble || 'en attente',
                       w.trouble ? 'bad' : 'deep'));
@@ -469,7 +464,7 @@ const NOTES = {
         + 'retrait juste en dessous.',
     pourquoi: 'Il ne dépend presque pas de la taille de la fenêtre — un écran '
         + 'deux fois plus grand ne le change pas — mais du nombre de POINTS à '
-        + 'parcourir : sommets des côtes, villes, échantillons d’histoire. '
+        + 'parcourir : carrés, villes, échantillons d’histoire. '
         + 'Si ce chiffre dépasse celui du shader, c’est le JavaScript qu’il '
         + 'faut alléger, pas la carte.'
   },
@@ -543,7 +538,7 @@ const NOTES = {
     pourquoi: 'Les deux vont ensemble : un temps inventé ne peut pas aller '
         + 'chercher une prévision, et une vraie prévision ne se laisse pas '
         + 'accélérer dix mille fois. « météo » restera éteint tant que le '
-        + 'fichier data/carres.png ne sera pas à côté de la page — une case '
+        + 'fichier data/heures.json ne sera pas à côté de la page — une case '
         + 'qui prétendrait brancher des données absentes mentirait.'
   }
 };
@@ -602,10 +597,10 @@ const KEEP = ['pi', 'admin'].some(k => new URLSearchParams(location.search).has(
 
 // Le Pi (« ?pi ») reçoit une fois les réglages légers (REPRISE §4) ; ensuite
 // l'admin les change librement. Le drapeau survit aux enregistrements.
-const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, coasts: 'aucune' };
+const PI_LIGHT = { rig: 'mini', gls: 0.85, glsMove: 0.6, coasts: 'gpu' };
 let piDone = false;
 const PAL = [0, 6, 8, 12];
-const COASTS = ['aucune', 'encre', 'shader'];
+const COASTS = ['gpu', 'aucune'];
 
 function saveKnobs() {
   if (!KEEP) return;
@@ -616,7 +611,7 @@ function saveKnobs() {
                 temps: Object.keys(TEMPS).find(k => byId('t-' + k).checked),
                 rig: view.rig, plis: folded,
                 cut: view.cut, gls: view.gls, glsMove: view.glsMove,
-                pal: view.pal, coasts: view.coasts, pi: piDone, sens: 4 };
+                pal: view.pal, coasts: view.coasts, pi: piDone, sens: 5 };
     for (const id of Object.keys(KNOBS)) o[id] = +byId(id).value;
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) { /* sans mémoire, la page marche quand même */ }
@@ -634,10 +629,10 @@ function loadKnobs() {
   if (!o) return;
   // Avant les carrés (« sens » : 1), les trois croyances étaient des parts d'une somme.
   if (!(o.sens >= 2)) delete o.belief;
-  // Le trait du 90 est passé de 0,301 à 0,50 (« sens » : 3).
-  if (!(o.sens >= 3)) delete o['s-trait90'];
   // CHANCE est passée de 0,0044 à 0,0053 (« sens » : 4).
   if (!(o.sens >= 4)) delete o['s-hasard'];
+  // Carrés de 14 km (« sens » : 5) : le trait du 90 à 0,78, IRISATION à 50, le trait de côte.
+  if (!(o.sens >= 5)) for (const k of ['s-trait90', 's-franges', 'coasts']) delete o[k];
   // Sur le tableau, la plaque fait foi : ses commandes arrivent du service
   // (js0, GPIO) dès la connexion. On ne garde que l'admin (DECISIONS §14).
   if (new URLSearchParams(location.search).has('pi'))
@@ -756,11 +751,10 @@ function showCouloir() {
 }
 
 let ditSoleil = '';
-/** Rend `quand` (sky.js). */
 function showHeliodon(lon, lat, sun) {
   showCouloir();
   const c = ciel(lon, lat, sun, ...couloir()), [gauche, droite] = motsDuCiel(c), cle = gauche + droite + c.h.toFixed(1);
-  if (cle === ditSoleil) return c.quand;
+  if (cle === ditSoleil) return;
   ditSoleil = cle;
   byId('h-sun').textContent = gauche.toLowerCase();
   byId('hel').dataset.ciel = c.quand === 'bas' ? 'haut' : c.quand;     // le même arc barré
@@ -773,7 +767,6 @@ function showHeliodon(lon, lat, sun) {
   byId('hel-rayon').setAttribute('stroke-dasharray', nuit ? '2 3' : 'none');
   const s = byId('hel-soleil');
   s.setAttribute('cx', x); s.setAttribute('cy', y); s.setAttribute('fill', nuit ? '#fff' : '#ffd60a');
-  return c.quand;
 }
 
 // ------------------------------------------------- la carte et les données
@@ -786,19 +779,13 @@ const MOIS = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août
 
 /** De quand date la prévision, à l'heure d'ici ; ou l'aveu que la pluie n'est pas vraie. */
 function releve() {
-  const { grid, checkedAt } = weatherInfo(), d = grid && new Date(grid.made);
-  if (wxOn()) return `${d.getDate()} ${MOIS[d.getMonth()]}, ${d.getHours()} h`;
-  if (!grid && !checkedAt) return '—';                        // pas encore demandé
-  const jours = d ? Math.floor((Date.now() - d) / 86400000) : 0;
-  return (jours >= 4 ? `aucun depuis ${jours} jours · ` : '') + 'la pluie est simulée';
-}
-
-function showSources(lon, lat, quand) {
-  const fin = pixSous(lon, lat)[0] === 1;
-  dire('src-releve', releve());
-  dire('src-precision', quand !== 'possible' ? '—'
-    : signal.phase === 'coupee' || (!fin && !navigator.onLine) ? 'pas de réseau'
-    : signal.phase ? 'en cours' : fin ? 'reçue ici' : '—');
+  const { grid } = weatherInfo(), simule = 'la pluie est simulée';
+  if (!grid) return enAttente() ? '—' : simule;
+  const d = new Date(grid.made), date = `${d.getDate()} ${MOIS[d.getMonth()]}, ${d.getHours()} h`;
+  if (!pluieSimulee()) return date;
+  // Épuisé : l'heure réelle a dépassé la dernière du relevé (DECISIONS §37).
+  const epuise = Date.now() > grid.k1 * 3600000;
+  return (epuise ? `aucun depuis ${Math.floor((Date.now() - d) / 86400000)} jours` : date) + ' · ' + simule;
 }
 
 /** L'échelle de LA CARTE : dix couleurs, qui suivent IRISATION. */
@@ -806,16 +793,20 @@ let ditEchelle = '';
 function showEchelle() {
   const h = Array.from({ length: 10 }, (_, i) =>
     `<i style="background:rgb(${teinte(i / 10 + 0.05).map(a => Math.round(a * 255)).join(' ')})"></i>`).join('');
-  if (h !== ditEchelle) byId('echelle').innerHTML = ditEchelle = h;
+  if (h !== ditEchelle) {
+    byId('echelle').innerHTML = ditEchelle = h;
+    document.querySelector('#box-carte dl.etiq b').style.background = fondDe(0.71);
+  }
 }
 
 // ------------------------------------------------------------- la présence
 // Les vingt-quatre dernières heures du carré sous le piéton : les trois raisons
 // d'y croire, et la plus forte.
 
-function drawPresence() {
+function drawPresence(lon, lat) {
   const fitted = fitPlot(byId('p-idx'));
-  if (!fitted || !past.length) return;
+  if (!fitted) return;                       // replié, ou hors de l'admin : ne pas télécharger vingt-quatre heures
+  recall(lon, lat);
   const { g, w, h } = fitted;
 
   const plotW = w - 30, TOP = 14, BOT = h - 16;
@@ -1226,18 +1217,17 @@ let hereIdx = 0;
 /** À chaque image. `c` : le réticule ; `sun` : le soleil de l'instant simulé. */
 export function refreshPanel(sun, c, now) {
   const [lon, lat] = c;
-  recall(lon, lat);
   // Le chiffre de la carte, lu et non recalculé. Même sans panneau : la LED
   // du tableau le suit (src/pi.js).
   hereIdx = valueAt(lon, lat);
-  const quand = showHeliodon(lon, lat, sun);
+  showHeliodon(lon, lat, sun);
   if (bare) {
     const t = releve();
     byId('releve-seul').hidden = !t.includes('simulée');
     dire('releve-seul', 'relevé : ' + t);
     return;
   }
-  showSources(lon, lat, quand);
+  dire('src-releve', releve());
   showEchelle();
 
   byId('f-pos').textContent =
@@ -1256,7 +1246,7 @@ export function refreshPanel(sun, c, now) {
   for (let i = 0; i < kids.length; i++)
     kids[i].setAttribute('aria-pressed', String(LEGEND_POINTS[i] === near));
 
-  drawPresence();
+  drawPresence(lon, lat);
   showBeat();
 }
 

@@ -1,21 +1,20 @@
 // =========================================================================
 //  L'ENCRE
 //
-//  Le calque 2D sur la carte peinte : côtes, réticule, étiquettes, lieux.
+//  Le calque 2D sur la carte peinte : réticule, étiquettes, lieux.
 //  Tous partagent LA LISTE D'ENCOMBREMENT, remplie par ordre de priorité :
 //  réticule et panneau, étiquettes d'arc, signes, villes. Une ville
 //  qui gênerait un arc disparaît, jamais l'inverse.
 // =========================================================================
 
-import { DEG, RAD, M, fy, fyp, clamp1, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
-import { view, scale, sx, sy, gait, coastWidth, r12, centreVec, ZMAX } from './view.js';
+import { DEG, wrap180, flatten, matT, geoVec, angDist } from './projection.js';
+import { view, sx, sy, gait, r12, centreVec, ZMAX } from './view.js';
 import { zones } from './zones.js';
-import { valueAt, motDe, fondDe, signal, dansCouloir } from './carres.js';
+import { valueAt, motDe, fondDe, dansCouloir } from './carres.js';
 import { bordDuMonde, pixSous } from './formes.js';
 import { CITY, tierAt, cityLine } from './ground.js';
 import { LEGEND_POINTS } from './sky.js';
 import { PHOTOS } from './photos.js';
-import { COAST } from '../data/coast.js';
 
 const FACE = '"Fragment Mono", ui-monospace, monospace';
 
@@ -46,95 +45,6 @@ export function rescale() {
   ink.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   sprites.clear();
   measureRail();
-}
-
-// ---------------------------------------------------------- les côtes
-
-/** Rayon utile autour du centre, en degrés. Dézoomé, le test coûterait plus que le tracé. */
-function visibleRadius() {
-  if (view.zoom < 2) return 181;
-  return Math.min(181, Math.hypot(view.W / 2, view.H / 2) / scale() * 75 + 15);
-}
-
-// Niveaux de détail, éclaircis une fois au chargement : un point n'est
-// gardé que s'il s'écarte du précédent d'au moins `tol` degrés. Les
-// vecteurs unitaires sont précalculés au passage.
-const LOD = [0, 0.04, 0.1, 0.25, 0.6];
-
-function prepare(rings) {
-  for (const ring of rings) {
-    const p = ring.p, n = p.length / 2;
-    ring.lod = LOD.map(tol => {
-      const keep = [];
-      let lx = 1e9, ly = 1e9;
-      for (let i = 0; i < n; i++) {
-        const lon = p[2*i], lat = p[2*i+1];
-        const d = Math.max(Math.abs(lon - lx) * Math.cos(lat * DEG), Math.abs(lat - ly));
-        if (i === 0 || i === n - 1 || d >= tol) { keep.push(i); lx = lon; ly = lat; }
-      }
-      const v = new Float32Array(keep.length * 3);
-      keep.forEach((i, k) => {
-        const cp = Math.cos(p[2*i+1] * DEG);
-        v[3*k]   = cp * Math.cos(p[2*i] * DEG);
-        v[3*k+1] = cp * Math.sin(p[2*i] * DEG);
-        v[3*k+2] = Math.sin(p[2*i+1] * DEG);
-      });
-      return v;
-    });
-  }
-}
-prepare(COAST.coast);
-prepare(COAST.lakes);
-
-/** Le niveau le plus clair dont l'écart reste sous un demi-pixel. */
-function lodFor() {
-  const tol = 0.5 * RAD / (scale() * view.dpr);
-  let k = 0;
-  while (k + 1 < LOD.length && LOD[k + 1] <= tol) k++;
-  return k;
-}
-
-function drawRings(rings, radius, centre, Rt, width, alpha) {
-  ink.lineWidth = width;
-  ink.strokeStyle = `rgba(20,22,26,${alpha})`;
-  ink.lineJoin = 'round';
-  ink.lineCap = 'round';
-  ink.beginPath();
-
-  // Equal Earth déroulée ici : `flatten` allouerait un tableau par point.
-  const r0 = Rt[0], r1 = Rt[1], r2 = Rt[2], r3 = Rt[3], r4 = Rt[4],
-        r5 = Rt[5], r6 = Rt[6], r7 = Rt[7], r8 = Rt[8];
-  const s = scale(), cxW = view.W / 2 + view.ox, cyH = view.H / 2 + view.cy * s;
-  const lod = lodFor();
-
-  for (const ring of rings) {
-    // Écartement par boîte englobante, quand elle est assez petite pour
-    // que son rayon veuille dire quelque chose.
-    const b = ring.b;
-    if (radius < 180 && Math.max(b[1] - b[0], b[3] - b[2]) < 300) {
-      const rr = Math.hypot(b[1] - b[0], b[3] - b[2]) / 2 + 1;
-      if (angDist((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, centre) - rr > radius) continue;
-    }
-
-    const v = ring.lod[lod];
-    let started = false, prev = 0;
-    for (let i = 0; i < v.length; i += 3) {
-      const x = v[i], y = v[i+1], z = v[i+2];
-      const q0 = r0*x + r3*y + r6*z;
-      const q1 = r1*x + r4*y + r7*z;
-      const q2 = r2*x + r5*y + r8*z;
-      const lam = Math.atan2(q1, q0);
-      const th = Math.asin(M * clamp1(q2));
-      // Le trait passe derrière le méridien opposé : on lève le crayon.
-      const deg = lam * RAD;
-      if (started && Math.abs(deg - prev) > 180) started = false;
-      prev = deg;
-      const X = lam * Math.cos(th) / (M * fyp(th)) * s + cxW;
-      const Y = -fy(th) * s + cyH;
-      if (!started) { ink.moveTo(X, Y); started = true; } else ink.lineTo(X, Y);
-    }
-  }
-  ink.stroke();
 }
 
 // ------------------------------------------------------- les étiquettes
@@ -268,15 +178,15 @@ function place(o, Rt, doux) {
   return o.X >= 0 && o.X <= view.W && o.Y >= 0 && o.Y <= view.H;
 }
 
-/** Rend les étiquettes écrites. `cachee` : celle qui attend, pendant le chargement. */
-function drawCallouts(boxes, Rt, cachee) {
+/** Rend les étiquettes écrites. */
+function drawCallouts(boxes, Rt) {
   const now = performance.now(), doux = 1 - Math.exp(-Math.min(0.1, (now - tEtiq) / 1000) * 9);
   tEtiq = now; glisse = false;
   const libre = boxes.slice(1);                   // tout, sauf le piéton
   const mis = [];
   for (const z of zones) {                        // par ancienneté : l'ordre ne change pas
     const vu = place(z, Rt, doux);
-    if (!vu || !z.num || z === cachee) continue;
+    if (!vu || !z.num) continue;
     if (overlaps([z.X, z.Y, z.X, z.Y], libre)) continue;          // le point est caché
     // Le coin choisi est gardé tant qu'il tient ; au besoin, par-dessus le piéton.
     let c = z.coin, t = c && tient(z, c, boxes);
@@ -311,37 +221,6 @@ function drawHere(cx, num) {
   pastille(x, y, PIETON, num);
   police({ gras: 1 }); ink.textAlign = 'center';
   ecrit(motDe(num), x + PIETON.w / 2, y + PIETON.h + 14);
-}
-
-// ------------------------------------------------------ le chargement
-//  À la place du chiffre du piéton : l'antenne, barrée si le réseau manque, puis la
-//  pastille vide qui se remplit. Le chiffre qui revient dit que tout est là.
-
-const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Le piéton, pendant que le détail arrive : une couleur sur deux avec l'encre ; null : l'encre. */
-function couleurPieton(now) {
-  if (signal.muet || signal.phase !== 'antenne' && signal.phase !== 'barre') return null;
-  const n = calme ? 0 : Math.floor((now - signal.debut) / 280);
-  return n % 2 ? null : `rgb(${VIVES[n / 2 % 6]})`;
-}
-
-function drawSignal(cx, now) {
-  const { w, h } = PIETON, x = Math.round(cx - w / 2), y = piedsY(), b = y + h;
-  ink.lineCap = 'butt'; ink.lineJoin = 'miter';
-  if (signal.phase === 'barre') {
-    ink.fillStyle = '#fff'; ink.fillRect(x, y, w, h);
-    ink.fillStyle = NOIR; ink.fillRect(x, y, Math.round(w * signal.p), h);
-    ink.strokeStyle = NOIR; ink.lineWidth = 1; ink.strokeRect(x + .5, y + .5, w - 1, h - 1);
-    return;
-  }
-  const coupee = signal.phase === 'coupee', ondes = coupee || calme ? 3 : 1 + Math.floor((now - signal.depuis) / 260) % 3;
-  for (const [ep, r, c] of [[5, 4, '#fff'], [2, 2.4, NOIR]]) {          // liseré, puis encre
-    ink.strokeStyle = ink.fillStyle = c; ink.lineWidth = ep;
-    ink.beginPath(); ink.arc(cx, b, r, 0, 6.2832); ink.fill();
-    for (let k = 0; k < ondes; k++) { ink.beginPath(); ink.arc(cx, b, 6 + 5 * k, -2.36, -0.78); ink.stroke(); }
-    if (coupee) { ink.beginPath(); ink.moveTo(cx - 12, b - 17); ink.lineTo(cx + 12, b + 4); ink.stroke(); }
-  }
 }
 
 // --------------------------------------------------------- les signes
@@ -583,7 +462,7 @@ function drawWalker(cx, cy, k, phase) {
   // Deux passes : halo blanc, puis encre — lisible par-dessus une tache.
   for (const pass of [0, 1]) {
     const halo = pass === 0;
-    const paint = halo ? 'rgba(255,255,255,0.95)' : couleurPieton(performance.now()) ?? 'rgba(20,22,26,0.78)';
+    const paint = halo ? 'rgba(255,255,255,0.95)' : 'rgba(20,22,26,0.78)';
     ink.lineCap = 'round';
     ink.lineJoin = 'round';
     ink.strokeStyle = paint;
@@ -943,13 +822,6 @@ export function trace(centre, ouvert) {
   if (cut.ink) return;
 
   const Rt = matT(view.R);
-  if (view.coasts === 'encre') {
-    const lw = coastWidth();
-    const radius = visibleRadius();
-    drawRings(COAST.coast, radius, centre, Rt, lw, 0.92);
-    drawRings(COAST.lakes, radius, centre, Rt, lw * 0.8, 0.5);
-  }
-
   // Le bord de la Terre ; au-delà, du blanc.
   bordDuMonde(ink);
   ink.strokeStyle = 'rgba(13,16,21,.45)'; ink.lineWidth = 1; ink.stroke();
@@ -967,14 +839,12 @@ export function trace(centre, ouvert) {
     [cx - 24 * rk, cy - 28 * rk, cx + 24 * rk, piedsY() + PIETON.h + 20],
     ...fixes                                      // le panneau, les commandes
   ];
-  // Pendant le chargement, l'étiquette de la tache où il se tient attend avec lui.
-  const attend = signal.phase !== null && !signal.muet;
-  const ecrites = cut.callouts ? [] : drawCallouts(boxes, Rt, attend ? zones.find(z => z.ouv && z.pres < 1) : null);
+  const ecrites = cut.callouts ? [] : drawCallouts(boxes, Rt);
   // Une étiquette dit déjà ce pixel, ou le même chiffre tout près : le piéton se tait.
   const ici = String(pixSous(...centre)), dite = ecrites.some(z => z.a > 0.5
     && (String(pixSous(z.tlon, z.tlat)) === ici || (z.num === num && Math.hypot(z.X - cx, z.Y - cy) < 40)));
   drawReticle(cx, cy);
-  if (attend) drawSignal(cx, performance.now()); else if (!dite && dansCouloir()) drawHere(cx, num);
+  if (!dite && dansCouloir()) drawHere(cx, num);
   boxes.push(...signs);
   if (!cut.places) drawPlaces(boxes, Rt);
 }

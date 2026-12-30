@@ -6,8 +6,9 @@
 //  par pixel.
 // =========================================================================
 
-import { view, scale, detail, couloir, coastWidth } from './view.js';
+import { view, scale, detail, couloir } from './view.js';
 import { VERTEX, FRAGMENT } from './shader.js';
+import { initCotes, tracerCotes } from './cotes.js';
 
 let gl = null;
 const U = {};
@@ -44,7 +45,7 @@ function timerRead() {
 }
 
 const UNIFORMS = ['uRes', 'uScale', 'uOx', 'uCy', 'uLon', 'uDecl', 'uSublon', 'uDetail',
-                  'uPorte', 'uCouloir', 'uBornes', 'uSea', 'uLand', 'uOff', 'uField', 'uCoast'];
+                  'uPorte', 'uCouloir', 'uBornes', 'uSea', 'uLand', 'uOff', 'uField'];
 
 /**
  * Textures BLANCHES 1×1 d'attente, liées dès le départ : sans elles, écran
@@ -171,7 +172,9 @@ export function initMap(canvas, onReady, note = () => {}) {
       onReady();
     }
   };
-  load('data/field.png', 1, true, 'relief');
+  initCotes(gl, onReady);
+  // D'abord un petit relief (0,2 Mo) pour que la carte soit là tout de suite, puis le vrai.
+  load('data/field-petit.png', 1, true, 'relief').then(() => load('data/field.png', 1, true, 'relief'));
 
   return true;
 }
@@ -209,15 +212,13 @@ function draw(canvas, sun, off) {
   gl.uniform1f(U.uSea, view.look.sea);
   gl.uniform1f(U.uLand, view.look.land);
 
-  // COTES dans le shader : la même épaisseur que l'encre, en pixels du calque.
-  gl.uniform1f(U.uCoast, view.coasts === 'shader' ? coastWidth() * canvas.width / view.W : 0);
-
   gl.uniform1i(U.uOff, off);
 
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(1, 1, 1, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  tracerCotes(canvas);
 }
 
 // ==================================================== LE SHADER EN DÉTAIL

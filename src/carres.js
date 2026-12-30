@@ -1,20 +1,20 @@
 // =========================================================================
-//  LES CARRÉS — ce que la carte montre, chiffre par chiffre (POUR-ORCA §26)
+//  LES CARRÉS — ce que la carte montre, chiffre par chiffre (POUR-ORCA §26 et §34)
 //
 //      arc-en-ciel = soleil × le plus fort de (météo, légende, chance)
 //
-//  Une seule grille de 1°, calculée ici, versée dans les pixels de formes.js :
-//  un pixel vaut la plus forte de ses cases. La carte les peint, les étiquettes,
+//  Trois couches de petits carrés de 14 km, versées dans les pixels de formes.js :
+//  un pixel vaut le plus fort de ce qu'il contient. La carte les peint, les étiquettes,
 //  le piéton, la LED et le son les lisent : couleur et chiffre ne peuvent pas
 //  diverger.
 //  Tout avance d'heure en heure, comme la donnée : le soleil est pris au
 //  milieu de l'heure.
 // =========================================================================
 
-import { solar, sunElev, meteoAt, legendSquares, chanceAt, SUN_MAX } from './sky.js';
+import { solar, sunElev, meteoAt, chanceAt, LEGEND_POINTS, SUN_MAX } from './sky.js';
 import { view, centre, couloir, heureNow, wxOn, driftAt } from './view.js';
-import { wxNote } from './weather.js';
-import { versPixels, valeur, pixSous, casesDe, aRecevoir, recevoir } from './formes.js';
+import { notesDe, notesVues, noteEn, enAttente } from './weather.js';
+import { verser, versFins, disque, montrer, niveau, valeur, enPlus } from './formes.js';
 
 const NX = 360, N = NX * 180;
 const lonOf = i => i % NX - 179.5, latOf = i => Math.floor(i / NX) - 89.5;
@@ -35,35 +35,109 @@ export const motDe = v => (v < 1 ? '' : MOTS[Math.min(9, Math.floor(v / 10))]);
 
 // -------------------------------------------------- les trois propositions
 
-/**
- * Météo, légende et chance dans un carré de 1°, de 0 à 1, NON pondérées :
- * les boutons s'appliquent ensuite. Couloir entier et vraie météo : la note
- * connaît déjà la porte, case par case. Sinon le centre du carré décide.
- */
-function propose(i, h, k, borne, wx, sun, out) {
-  const [lo, hi] = borne, open = h > lo && h <= hi;
-  const b = view.belief;
-  out[0] = wx ? (open || (lo <= 0 && hi >= SUN_MAX) ? chiffre(wxNote(k, i)) : 0)
-              : open && b.m > 0 ? meteoAt(lonOf(i), latOf(i), sun, driftAt(k)) : 0;
-  out[1] = open && b.l > 0 ? legende(i) : 0;
-  out[2] = open && b.c > 0 ? chanceAt(i, k, b.c, view.look.hasard) : 0;
+// Chacune est une COUCHE : la liste de ses petits carrés, avec leur valeur (0 à 100)
+// et la hauteur du soleil. LÉGENDES : calculée une fois pour toutes. MÉTÉO et CHANCE :
+// quand l'heure change. Les boutons ne recalculent rien : ils dosent et ils masquent.
+
+const RAYON_CHANCE = 0.7;                    // degrés
+
+/** Le hasard fixe d'un petit carré, de 0 à 1 : les bords d'une tache ne sont pas un cercle. */
+const grain = p => { p = Math.imul(p ^ 0x5bd1e995, 0x2c1b3c6d); p ^= p >>> 15; return (Math.imul(p, 0x297a2d39) >>> 0) / 4294967296; };
+/** Une tache de croyance : pleine au centre, de moins en moins forte jusqu'à son rayon. */
+const pente = (d, rayon) => Math.max(0, Math.min(1, 1.08 - d / rayon));
+const tache = (lon, lat, rayon, v) => {
+  const g = Math.round(lon * 97 + lat * 991), u = grain(g) * 6.28, w = grain(g + 1) * 6.28;   // sa forme à elle
+  return disque(lon, lat, rayon, (d, p, a) => (d < 0.09 ? v
+    : v * pente(d * (1.18 + 0.26 * Math.sin(2 * a + u) + 0.16 * Math.sin(5 * a + w)), rayon) * (0.68 + 0.32 * grain(p))));
+};
+
+// LA PLUIE SIMULÉE : le bruit de sky.js, posé tous les degrés et adouci entre deux, sur
+// les cases de la vraie donnée. En mode dev, et pour une heure que le relevé n'a pas.
+const MX = 2880;
+
+/** La note simulée d'une case de 0,125°, de 0 à 255. `noeud(i)` : le bruit au centre de la case de 1° n° i. */
+function adoucie(x, y, noeud) {
+  const fx = (x + 0.5) / 8 - 0.5, fy = Math.max(0, Math.min(179, (y + 0.5) / 8 - 0.5));
+  const x0 = Math.floor(fx), y0 = Math.min(178, Math.floor(fy)), u = fx - x0, w = fy - y0;
+  const a = y0 * NX + (x0 + NX) % NX, b = y0 * NX + (x0 + 1) % NX;
+  return Math.round(255 * ((noeud(a) * (1 - u) + noeud(b) * u) * (1 - w) + (noeud(a + NX) * (1 - u) + noeud(b + NX) * u) * w));
 }
 
-let leg = null, legPortee = 0;
-/** Les lieux de croyance ne bougent pas : refait seulement si la portée change. */
-function legende(i) {
-  if (legPortee !== view.look.portee) leg = legendSquares(legPortee = view.look.portee);
-  return leg[i];
-}
-
-/** Les trois propositions d'une heure quelconque, dans le pixel AFFICHÉ sous un point. */
-export function partsAt(lon, lat, k) {
-  const sun = sunOf(k), borne = couloir(), wx = wxOn(), one = [0, 0, 0], best = [0, 0, 0];
-  for (const j of casesDe(...pixSous(lon, lat))) {
-    propose(j, sunElev(lonOf(j), latOf(j), sun), k, borne, wx, sun, one);
-    for (let q = 0; q < 3; q++) if (one[q] > best[q]) best[q] = one[q];
+/** Toute la Terre, près de la porte seulement : { i, v }, comme un fichier d'heure.
+ *  shortcut: vingt fois plus de cases qu'une vraie heure, 0,3 s ; à alléger si le mode dev accroche sur le Pi. */
+function simuler(k) {
+  const sun = sunOf(k), d = driftAt(k), bruit = new Float32Array(N), pres = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const h = sunElev(lonOf(i), latOf(i), sun);
+    if (h < -3 || h > SUN_MAX + 3) continue;               // la marge : les voisins d'une case de la porte
+    pres[i] = h > -1.5 && h < SUN_MAX + 1.5;
+    bruit[i] = meteoAt(lonOf(i), latOf(i), sun, d);
   }
-  return { m: best[0], l: best[1], c: best[2] };
+  const is = [], vs = [], noeud = i => bruit[i];
+  for (let y = 0; y < 1440; y++) for (let X = 0; X < NX; X++) {
+    if (!pres[(y >> 3) * NX + X]) continue;
+    for (let x = X * 8; x < X * 8 + 8; x++) { const v = adoucie(x, y, noeud); if (v) { is.push(y * MX + x); vs.push(v); } }
+  }
+  return { i: Int32Array.from(is), v: Uint8Array.from(vs) };
+}
+
+/** La même, pour une seule case. */
+function simulee(c, k) {
+  const sun = sunOf(k), d = driftAt(k), x = c % MX;
+  return adoucie(x, (c - x) / MX, i => meteoAt(lonOf(i), latOf(i), sun, d));
+}
+
+/** Les notes d'une heure ; null : elles arrivent ; false : pas dans le relevé, la pluie est simulée. */
+const source = (k, demande) => (wxOn() ? demande(k) : enAttente() ? null : false);
+
+let simule = false;
+/** L'heure affichée est-elle jouée sur une pluie simulée ? */
+export const pluieSimulee = () => simule;
+
+let legendes = null, legPortee = 0;
+function coucheLegendes() {
+  if (legPortee !== view.look.portee) {
+    legPortee = view.look.portee;
+    legendes = fondre(LEGEND_POINTS.map(l => tache(l.lon, l.lat, legPortee, 100)));
+  }
+  return legendes;
+}
+
+/** Les tirages d'une heure, bouton au plus haut ; `i` : la case de 1° qui a tiré. */
+const tirages = new Map();
+function tirer(k) {
+  if (!tirages.has(k)) {
+    const out = [];
+    for (let i = 0; i < N; i++) if (chanceAt(i, k, 100, view.look.hasard)) {
+      out.push({ i, lon: lonOf(i) + grain(i * 7 + k) - 0.5, lat: latOf(i) + grain(i * 13 + k) - 0.5 });
+    }
+    tirages.set(k, out);
+  }
+  return tirages.get(k);
+}
+
+function fondre(listes) {
+  const n = listes.reduce((a, l) => a + l.p.length, 0), p = new Int32Array(n), v = new Uint8Array(n);
+  let o = 0;
+  for (const l of listes) { p.set(l.p, o); v.set(l.v, o); o += l.p.length; }
+  return { p, v };
+}
+
+/** Les trois propositions sous un point, à une heure quelconque. */
+export function partsAt(lon, lat, k) {
+  const sun = sunOf(k), [lo, hi] = couloir(), h = sunElev(lon, lat, sun), b = view.belief;
+  if (h <= lo || h > hi) return { m: 0, l: 0, c: 0 };
+  const loin = q => Math.hypot(q.lat - lat, ((q.lon - lon + 540) % 360 - 180) * Math.cos(lat * Math.PI / 180));
+  const n = source(k, notesDe), ici = enPlus(lon, lat);
+  let l = 0, c = 0;
+  for (const q of LEGEND_POINTS) l = Math.max(l, pente(loin(q), view.look.portee));
+  if (b.c > 0) for (const q of tirer(k)) {
+    const d = loin(q);
+    if (d < RAYON_CHANCE) c = Math.max(c, chanceAt(q.i, k, b.c, view.look.hasard) * pente(d, RAYON_CHANCE));
+  }
+  // Une heure passée hors du relevé ne vaut rien, sauf si toute la carte est simulée.
+  const m = n ? chiffre(noteEn(n, ici) / 255) : n === false && simule ? Math.round(simulee(ici, k) / 2.55) / 100 : 0;
+  return { m, l, c };
 }
 
 /** Le plus fort des trois, boutons compris : { v, qui }, qui = 'm', 'l' ou 'c'. */
@@ -78,38 +152,42 @@ export function plusFort(p) {
 
 // ------------------------------------------------------------- la grille
 
-const elev = new Float32Array(N);
-/** La grille de 1°, de 0 à 100. Ligne 0 au sud. */
-export const grille = new Uint8Array(N);
 /** Ce que la carte montre au centre de chaque case de 1°, de 0 à 100. Ligne 0 au sud. */
 export const shown = new Uint8Array(N);
 
-let top = 0, keyHour = '', keyGrid = '', recus = 0, versees = -1;
+let top = 0, vues = null, serie = 0, keyMeteo = '', keyChance = '', keyGrid = '', niv = 0, meteo = null, chance = null;
 
-/** Refait ce qui a changé. */
+/** Refait ce qui a changé, et rien d'autre. */
 export function compose() {
-  const k = heureNow(), wx = wxOn(), borne = couloir(), b = view.belief;
-  const sun = sunOf(k);
-
-  if (keyHour !== '' + k) {
-    keyHour = '' + k;
-    for (let i = 0; i < N; i++) elev[i] = sunElev(lonOf(i), latOf(i), sun);
-  }
-
-  const key = [k, wx, ...borne, b.m, b.l, b.c, view.look.trait90, view.look.portee, view.look.hasard].join();
-  if (key === keyGrid && versees === recus) return;
+  const k = heureNow(), notes = source(k, notesVues), borne = couloir(), b = view.belief, s = niveau();
+  if (notes !== vues) { vues = notes; serie++; }          // arrivées, remplacées, ou perdues
+  simule = notes === false;
+  const key = [k, serie, ...borne, b.m, b.l, b.c, view.look.trait90, view.look.portee, view.look.hasard].join();
+  if (key === keyGrid && s === niv) return;
   if (key !== keyGrid) {
     keyGrid = key;
-    const p = [0, 0, 0];
-    top = 0;
-    for (let i = 0; i < N; i++) {
-      propose(i, elev[i], k, borne, wx, sun, p);
-      grille[i] = Math.round(Math.max(p[0] * b.m, p[1] * b.l, p[2] * b.c));
-      if (grille[i] > top) top = grille[i];
+    // L'heure a changé (ou un réglage de l'admin) : la météo.
+    const km = [k, serie, view.look.trait90].join();
+    if (km !== keyMeteo) { 
+      keyMeteo = km;
+      meteo = simule ? versFins(simuler(k), n => Math.round(n / 2.55))
+            : notes && versFins(notes, n => Math.round(chiffre(n / 255) * 100));
     }
+    // L'heure, ou le bouton CHANCE : il choisit combien de tirages comptent.
+    const kc = [k, b.c, view.look.hasard].join();
+    if (kc !== keyChance) {
+      keyChance = kc;
+      chance = b.c > 0 && fondre(tirer(k).map(q => [q, chanceAt(q.i, k, b.c, view.look.hasard)])
+        .filter(([, v]) => v).map(([q, v]) => tache(q.lon, q.lat, RAYON_CHANCE, v * 100)));
+    }
+    const couches = [];
+    if (meteo && b.m > 0) couches.push([meteo, b.m]);
+    if (b.l > 0) couches.push([coucheLegendes(), b.l]);
+    if (chance && b.c > 0) couches.push([chance, b.c]);
+    top = verser(couches, borne, sunOf(k), k);
   }
-  versees = recus;
-  versPixels(grille, shown);
+  niv = s;
+  montrer(s, shown);
 }
 
 /** Le chiffre affiché sous un point, de 0 à 1. */
@@ -153,53 +231,8 @@ export function fondDe(v) {
   return `rgb(${c.map(a => Math.round(a * 255)).join(' ')})`;
 }
 
-// ---------------------------------------------------------- le chargement
-// À l'arrêt, le détail arrive : un temps, l'antenne, puis la barre, et les pixels
-// se divisent, près du piéton d'abord. Ce qui est reçu le reste.
-// shortcut: la durée est simulée, à remplacer par les vrais octets avec la source en direct (POUR-ORCA §23 D)
-
-const ATTEND = 300, ECOUTE = 1100, COUPEE = 2200, PLEINE = 250;   // ms
-const SOUS = 45;                             // px : « sous le piéton »
-
-/** Ce qui se dessine à la place du chiffre (ink.js) : `phase` null, 'antenne', 'barre'
- *  ou 'coupee', depuis quand ; `debut` du signal ; `p`, la barre, de 0 à 1 ; `muet` :
- *  le détail est déjà là sous le piéton, le reste arrive sans rien dire. */
-export const signal = { phase: null, depuis: 0, debut: 0, p: 0, muet: false };
-let queue = null, since = 0;
-
-/** La carte bouge, ou la durée change : on attendra de nouveau. */
-export const restart = () => { queue = null; signal.phase = null; };
-
-function phase(f, now) {
-  if (signal.phase === f) return;
-  if (!signal.phase) signal.debut = now;
-  signal.phase = f; signal.depuis = now;
-}
-
-/** Le piéton est dans le couloir. Dehors, rien ne peut s'allumer sous lui : ni chiffre, ni chargement. */
+/** Le piéton est dans le couloir. Dehors, rien ne peut s'allumer sous lui. */
 export function dansCouloir() {
   const h = sunElev(...centre(), sunOf(heureNow())), [lo, hi] = couloir();
   return h > lo && h <= hi;
-}
-
-/** À l'arrêt. Rend le délai avant la prochaine image, en ms, ou 0. */
-export function divide(now) {
-  if (!dansCouloir()) { restart(); return 0; }   // HORAIRE et SENSIBILITÉ peuvent l'en sortir en plein chargement
-  if (!queue) {
-    queue = aRecevoir(); since = now; signal.p = 0;
-    signal.muet = !queue.some(q => q.d < SOUS);
-  }
-  const t = now - since, fini = () => { queue = []; signal.phase = null; return 0; };
-  if (!queue.length && !signal.phase) return 0;
-  if (t < ATTEND) return ATTEND - t;
-  if (t < ATTEND + ECOUTE) { phase('antenne', now); return 60; }
-  if (!navigator.onLine) {
-    phase('coupee', now);
-    return now - signal.depuis > COUPEE ? fini() : 60;
-  }
-  phase('barre', now);
-  const recu = (now - signal.depuis) / (view.look.charge * 1000);
-  signal.p = Math.min(1, recu);
-  while (queue.length && queue[queue.length - 1].at <= recu) { recevoir(queue.pop()); recus++; }
-  return now - signal.depuis > view.look.charge * 1000 + PLEINE ? fini() : 33;
 }

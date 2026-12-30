@@ -9,7 +9,7 @@
 import {
   RAD, DEG, XMAX, YMAX, wrap180, fy, theta, largeur, inverseEE, flatten, geoVec, matT
 } from './projection.js';
-import { hasWeather, dayShift, lastHour } from './weather.js';
+import { hasWeather } from './weather.js';
 import { SUN_MAX } from './sky.js';
 
 // Plafond de la DONNÉE, pas du moteur : au-delà de ×32 les sommets des
@@ -74,18 +74,17 @@ export const view = {
    *    seuil  sous ce chiffre (0 à 1), pas de couleur du tout
    *    sens   SENSIBILITÉ : 1 = la porte entière, 0 = le couloir le plus serré
    *    milieu butee   ce couloir serré : milieu ± butee, en degrés de soleil
-   *    trait90   la note météo qui vaut 90 (provisoire, ALGORITHME §13)
+   *    trait90   la note météo qui vaut 90 (DECISIONS §35)
    *    portee    où s'éteint la tache d'une légende, en degrés depuis le lieu
    *    hasard    part des carrés de 1° (à l'équateur) que tire CHANCE à 100
-   *    charge    secondes que met la barre à se remplir, à l'arrêt
    *    franges phase de la palette d'irisation, en tours (0 à 1)
    *    dot    teinte du point du réticule : 0 = encre, sinon 0 à 1 du
    *           cercle des teintes
    */
   look: { sat: 1.5, tache: 1, grey: 0, porte: 0, pas: 1.6, trait: 1, icon: 15,
-          sea: 1, land: 1, seuil: 0, franges: 0, dot: 0,
-          sens: 1, milieu: 15, butee: 5, trait90: 0.5,
-          portee: 1.5, hasard: 0.0053, charge: 4.5 },
+          sea: 1, land: 1, seuil: 0, franges: 0.5, dot: 0,
+          sens: 1, milieu: 15, butee: 5, trait90: 0.78,
+          portee: 1.5, hasard: 0.0053 },
 
   /** LA MACHINE : `laptop` ou `mini` — voir RIGS. */
   rig: 'laptop',
@@ -115,10 +114,9 @@ export const view = {
          callouts: false, relief: false, tache: false },
 
   /**
-   * LES CÔTES : 'aucune', 'encre' (tracé vectoriel, lacs compris, cher sur
-   * le Pi) ou 'shader' (iso-ligne 0,5 du relief, sans les lacs). Admin, mémorisé.
+   * LES CÔTES : 'gpu' (le trait, src/cotes.js) ou 'aucune'. Admin, mémorisé.
    */
-  coasts: 'aucune',
+  coasts: 'gpu',
 
   /**
    * D'OÙ VIENT L'HEURE, et donc la pluie : `dev` (temps accéléré, pluie de
@@ -343,11 +341,8 @@ export function advanceClock(dt) {
 export const elapsedHours = () =>
   view.clock === 'meteo' ? (Date.now() - T0_MS) / 3600000 + view.when : simH;
 
-/**
- * La date simulée à une heure quelconque — le passé se visite. En météo, le
- * jour joué remplace le jour réel (weather.js) ; l'heure reste la vraie.
- */
-export const dateAt = h => new Date(T0_MS + h * 3600000 + (wxOn() ? dayShift() : 0));
+/** La date à une heure quelconque — le passé se visite. */
+export const dateAt = h => new Date(T0_MS + h * 3600000);
 
 /**
  * UNE SEULE SOURCE D'HEURE : `elapsedHours`. Jamais `dateAt(simH)` — en
@@ -363,17 +358,11 @@ export const driftAt = k => (k * 0.03) % 512;
 
 // ---------------------------------------------------- OÙ L'ON EN EST
 
-/** La vraie météo est-elle branchée ? */
+/** Le relevé est-il branché ? Une heure peut encore y manquer (carres.js). */
 export const wxOn = () => view.clock === 'meteo' && hasWeather();
 
-/**
- * L'heure de la carte, en heures entières depuis 1970 : k couvre l'heure qui
- * précède, comme la donnée. Passé la fin, on répète la dernière.
- */
-export const heureAt = h => {
-  const k = Math.ceil(dateAt(h) / 3600000);
-  return wxOn() ? Math.min(k, lastHour()) : k;
-};
+/** L'heure de la carte, en heures entières depuis 1970 : k couvre l'heure qui précède, comme la donnée. */
+export const heureAt = h => Math.ceil(dateAt(h) / 3600000);
 export const heureNow = () => heureAt(elapsedHours());
 
 // ------------------------------------------------------------- LA MARCHE

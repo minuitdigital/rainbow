@@ -1,176 +1,149 @@
 // =========================================================================
 //  LA VRAIE MÉTÉO
 //
-//  La note de chaque carré de 1°, heure par heure : chargement, lecture.
-//  Aucune dépendance. Sans réseau ni fichier, RIEN NE CASSE : retour au bruit.
-//
-//  ESSAI (POUR-ORCA §26 A) : trois jours fixes, du 27 au 29 décembre 2026.
-//  Le jour du milieu est joué comme aujourd'hui, à l'heure qu'il est.
+//  Les notes du robot (build/make_notes.py), un petit fichier par heure UTC, toute la
+//  Terre : chargement, lecture. Aucune dépendance. Une heure qui manque est dite absente,
+//  la pluie est alors simulée (carres.js) : sans réseau ni fichier, RIEN NE CASSE.
 // =========================================================================
 
-// data/carres.png, écrit par build/make_carres.py : 72 tranches d'une heure,
-// de 360 × 180. LIGNE 0 = LATITUDE -89,5. La note sur 16 bits : R fort, G faible.
-// Chaque tranche couvre l'heure qui PRÉCÈDE la sienne.
+const META = 'data/heures.json';
+const HEURE = 3600000;
 
-const PNG = 'data/carres.png';
-const META = 'data/carres.json';
+/** On redemande la fiche toutes les heures : le robot passe quatre fois par jour, à des heures incertaines. */
+const REFRESH_MS = HEURE;
+/** Un fichier d'heure manqué se redemande au bout d'une minute. */
+const REESSAI_MS = 60000;
+/** Un réseau qui ne répond plus ne doit pas laisser l'heure en attente pour toujours. */
+const PATIENCE_MS = 20000;
 
-/** On redemande le fichier toutes les 6 h. */
-const REFRESH_MS = 6 * 3600 * 1000;
+const CASES = 2880 * 1440;
 
 /**
- * La grille en mémoire, ou null tant qu'elle n'est pas là.
- *
- *    px      Uint8Array RGBA, nt tranches de ny lignes de nx pixels
- *    t0      millisecondes UTC du premier pas de temps
- *    stepMs  la durée d'un pas
- *    ref     0 h UTC du jour joué comme aujourd'hui
+ * Le relevé, ou null tant qu'il n'est pas là : `made`, le passage du modèle ; `k0` et `k1`,
+ * sa première et sa dernière heure, en heures depuis 1970. Chacune couvre l'heure qui PRÉCÈDE.
  */
 let grid = null;
 
-/** Appelé quand la grille arrive ou change. Posé par initWeather. */
+/** Par heure : { n, va, at } : ses notes (null : en route ; false : absente), une demande en cours, l'heure de l'échec. */
+let heures = new Map();
+let voulue = 0;                              // la dernière heure demandée
+
+/** Appelé quand le relevé ou une heure arrive, ou manque. Posé par initWeather. */
 let onArrival = () => {};
 
-/** Où en est le téléchargement. Posé par initWeather également. */
-let note = () => {};
-
 let checking = false, checkedAt = 0;
-
-/**
- * UN HORODATAGE SANS FUSEAU EST UNE HEURE LOCALE pour Date.parse, et
- * Open-Meteo en rend. Le script pose le Z ; ceci couvre les autres cas.
- */
-function utcOf(s) {
-  if (typeof s !== 'string') return NaN;
-  const t = /Z$|[+-]\d{2}:?\d{2}$/.test(s) ? s
-          : s.length === 16 ? s + ':00Z'
-          : s + 'Z';
-  return Date.parse(t);
-}
-
-/** La grille est-elle utilisable ? */
-export const hasWeather = () => grid !== null;
-
-const DAY = 86400000;
-
-/** De l'horloge réelle au jour joué, en ms : des jours entiers. */
-export const dayShift = () =>
-  grid ? grid.ref - Math.floor(Date.now() / DAY) * DAY : 0;
-
-/** La dernière heure couverte, en heures depuis 1970. */
-export const lastHour = () => grid.t0 / 3600000 + grid.nt - 1;
 
 /** La raison du dernier échec, ou null quand tout va bien. */
 let trouble = null;
 
-/** Pour le registre DONNÉES. Sans grille, `trouble` dit pourquoi. */
-export function weatherInfo() {
-  return {
-    grid: grid && { t0: grid.t0, nt: grid.nt, nx: grid.nx, ny: grid.ny,
-                    made: grid.made, stepMs: grid.stepMs },
-    trouble,
-    checkedAt,
-    nextCheck: checkedAt ? checkedAt + REFRESH_MS : 0
-  };
-}
+/** Le relevé est-il là ? */
+export const hasWeather = () => grid !== null;
 
-/** La note du carré de 1° n° i pour l'heure k (heures depuis 1970), de 0 à 1. */
-export function wxNote(k, i) {
-  const n = grid ? k - grid.t0 / 3600000 : -1;
-  if (n < 0 || n >= grid.nt) return 0;
-  const o = (n * grid.nx * grid.ny + i) * 4;
-  return (grid.px[o] * 256 + grid.px[o + 1]) / 65535;
-}
+/** Pas encore de réponse : ni vraie météo, ni aveu qu'elle manque. */
+export const enAttente = () => !grid && !checkedAt;
 
-// ------------------------------------------------------------ l'arrivée
+/** Pour le registre DONNÉES. Sans relevé, `trouble` dit pourquoi. */
+export const weatherInfo = () =>
+  ({ grid, trouble, nextCheck: checkedAt ? checkedAt + REFRESH_MS : 0 });
+
+const demander = async url => {
+  const res = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(PATIENCE_MS) });
+  if (!res.ok) throw new Error(url.split('?')[0] + ' : ' + res.status);
+  return res;
+};
 
 /**
- * Lire les octets d'un PNG passe par un canvas ; `createImageBitmap`
- * décompresse hors du fil principal.
+ * Une heure : seulement les cases de 0,125° qui valent quelque chose, { i, v }, i de 0 à
+ * 2880 x 1440 (ligne 0 au sud), v de 1 à 255. Le fichier, en gzip : leur nombre (4 octets),
+ * les v, puis les écarts entre les i, sept bits par octet. Lève si le fichier est abîmé.
  */
-async function decode(url) {
-  const res = await fetch(url, { cache: 'no-cache' });
-  if (!res.ok) throw new Error('carres.png : ' + res.status);
-
-  // Octets comptés au passage, pour afficher la progression.
-  const total = +res.headers.get('content-length') || 0;
-  const chunks = [];
-  let got = 0;
-  const reader = res.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    note('météo', { got, total });
+async function lire(k, made) {
+  const nom = new Date(k * HEURE).toISOString().slice(0, 13).replace(/\D/g, '');
+  const res = await demander(`data/heures/${nom}.bin?${made}`);
+  const o = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const nb = new DataView(o.buffer).getUint32(0, true);
+  if (4 + 2 * nb > o.length) throw new Error(nom + ' : fichier abîmé');
+  const i = new Int32Array(nb);
+  let q = 4 + nb, at = 0;
+  for (let j = 0; j < nb; j++) {
+    let x = 0, d = 0;
+    for (;;) { const c = o[q++]; x |= (c & 127) << d; if (!(c > 127)) break; d += 7; }
+    i[j] = at += x;
   }
-
-  const blob = new Blob(chunks);
-  const bmp = await createImageBitmap(blob);
-
-  const cv = document.createElement('canvas');
-  cv.width = bmp.width;
-  cv.height = bmp.height;
-  const g = cv.getContext('2d', { willReadFrequently: false });
-  g.drawImage(bmp, 0, 0);
-  bmp.close?.();
-  return { data: g.getImageData(0, 0, cv.width, cv.height).data,
-           w: cv.width, h: cv.height };
+  if (q !== o.length || at >= CASES) throw new Error(nom + ' : fichier abîmé');
+  return { i, v: o.slice(4, 4 + nb) };
 }
 
-/** Prend la grille si elle est nouvelle. Ne lève jamais. */
-async function pull() {
+/** Les notes de l'heure k ; null : elles arrivent ; false : absente du relevé, manquante ou abîmée. */
+export function notesDe(k) {
+  if (!grid || k < grid.k0 || k > grid.k1) return false;
+  let e = heures.get(k);
+  if (!e) heures.set(k, e = { n: null, va: false, at: 0 });
+  if (!e.n && !e.va && Date.now() - e.at > REESSAI_MS) {
+    e.va = true;
+    lire(k, grid.made).then(n => { e.n = n; }, err => { e.n = false; e.at = Date.now(); trouble = err.message; })
+      .then(() => { e.va = false; onArrival(); });
+  }
+  return e.n;
+}
+
+/** L'heure affichée, et d'avance la suivante. */
+export function notesVues(k) {
+  voulue = k;
+  const n = notesDe(k);
+  if (n) notesDe(k + 1);
+  return n;
+}
+
+/** La note d'une seule case, de 0 à 255. */
+export function noteEn(notes, c) {
+  let a = 0, b = notes.i.length;
+  while (a < b) { const m = (a + b) >> 1; if (notes.i[m] < c) a = m + 1; else b = m; }
+  return notes.i[a] === c ? notes.v[a] : 0;
+}
+
+/** Prend le relevé s'il est nouveau. Ne lève jamais. */
+export async function relire() {
   if (checking) return;
   checking = true;
   try {
-    const res = await fetch(META, { cache: 'no-cache' });
-    if (!res.ok) return;
-    const meta = await res.json();
-
-    // Déjà cette grille-là : rien à décoder ni à téléverser.
-    if (grid && grid.made === meta.made) return;
-
-    const { data, w, h } = await decode(PNG);
-    if (w !== meta.nx || h !== meta.ny * meta.nt)
-      throw new Error(`carres.png fait ${w}x${h}, le relevé annonce ` +
-                      `${meta.nx}x${meta.ny * meta.nt}`);
-
-    grid = {
-      px: data, nx: meta.nx, ny: meta.ny, nt: meta.nt,
-      made: meta.made,
-      t0: utcOf(meta.t0),
-      stepMs: meta.step_h * 3600000,
-      ref: utcOf(meta.reference + 'T00:00:00Z')
-    };
+    const meta = await (await demander(META)).json();
+    const k0 = Date.parse(meta.t0) / HEURE, k1 = Date.parse(meta.t1) / HEURE;
+    if (!(k0 <= k1) || !Date.parse(meta.made)) throw new Error('heures.json : fichier abîmé');
+    if (grid?.made !== meta.made) {
+      // L'heure affichée d'abord : la carte ne se vide pas quand un relevé remplace l'autre.
+      const neuves = new Map();
+      if (grid && voulue >= k0 && voulue <= k1) {
+        const n = await lire(voulue, meta.made).catch(() => null);
+        if (n) neuves.set(voulue, { n, va: false, at: 0 });
+      }
+      grid = { made: meta.made, k0, k1 };
+      heures = neuves;
+    }
     trouble = null;
-    note('météo', null);
-    onArrival();
   } catch (e) {
-    // La page continue avec son bruit fractal, mais `trouble` reste
-    // affiché : le spectateur doit savoir que la pluie n'est plus vraie.
+    // La page continue, mais `trouble` reste affiché dans l'admin.
     trouble = /404/.test(e.message) ? 'aucun relevé publié'
-            : /NetworkError|Failed to fetch/i.test(e.message) ? 'serveur injoignable'
+            : e instanceof TypeError || e.name === 'TimeoutError' ? 'serveur injoignable'
             : e.message;
-    if (!grid) console.info('météo : pas de grille (%s)', e.message);
-    note('météo', null);
+    if (!grid) console.info('météo : pas de relevé (%s)', e.message);
   } finally {
     checking = false;
     checkedAt = Date.now();
+    onArrival();
   }
 }
 
 /**
- * Une fois au démarrage ; `arrived` redessine quand la grille tombe. Pas
- * de minuterie : `keepFresh`, appelé par la boucle d'images, ne tourne
- * jamais quand la carte dort.
+ * Une fois au démarrage ; `arrived` redessine à chaque arrivée. Pas de minuterie :
+ * `keepFresh`, appelé par la boucle d'images, ne tourne jamais quand la carte dort.
  */
-export function initWeather(arrived, loading) {
-  onArrival = arrived || (() => {});
-  note = loading || (() => {});
-  pull();
+export function initWeather(arrived) {
+  onArrival = arrived;
+  relire();
 }
 
-/** Depuis la boucle d'images ; agit toutes les six heures. */
+/** Depuis la boucle d'images ; agit une fois par heure. */
 export function keepFresh() {
-  if (!checking && Date.now() - checkedAt > REFRESH_MS) pull();
+  if (!checking && Date.now() - checkedAt > REFRESH_MS) relire();
 }
